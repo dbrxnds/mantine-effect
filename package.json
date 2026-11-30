@@ -16,8 +16,8 @@
     "build:docs": "pnpm gen:docs && vite build site"
   },
   "dependencies": {
-    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@main",
-    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@main",
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@6679263b0b1ee6560c71656d39a2ae559b06a27c",
+    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@6679263b0b1ee6560c71656d39a2ae559b06a27c",
     "@mantine/core": "9.8.3",
     "@mantine/hooks": "9.8.3",
     "@mantine/notifications": "9.8.3",
@@ -25,8 +25,8 @@
   },
   "devDependencies": {
     "@effect/platform-node": "4.1.7",
-    "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@main",
-    "@effect/vitest": "https://pkg.pr.new/Effect-TS/effect/@effect/vitest@main",
+    "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@6679263b0b1ee6560c71656d39a2ae559b06a27c",
+    "@effect/vitest": "4.1.7",
     "@phosphor-icons/core": "^2.1.1",
     "@types/prismjs": "^1.26.6",
     "@types/react": "^19.3.3",

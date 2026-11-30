@@ -123,7 +123,7 @@ lists its instances.
 
 ## Verification
 
-`pnpm test` runs 2,385 tests in 86 files:
+`pnpm test` runs 3,767 tests in 88 files:
 
 - **Parity.** `test/parity.ts` renders each port with Effect UI's server renderer and the same
   component with real `@mantine/core` 9.8.3 in React, then compares the DOM trees. It compares
@@ -209,4 +209,4 @@ licensed, © Vitaly Rtishchev. The docs' text and demos are ported from
 [mantine.dev](https://mantine.dev) and every page links back to its original. This port is MIT
 licensed under the same terms.
 
-`@effect/ui` is in public preview and installs from `pkg.pr.new` snapshots.
+`@effect/ui` is in public preview and installs from `pkg.pr.new` snapshots, pinned to one Effect UI commit so every install and CI run tests the same code.
