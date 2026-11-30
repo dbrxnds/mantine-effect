@@ -44,8 +44,15 @@ mantine-effect is Mantine (`@mantine/core` **9.8.3**, `@mantine/notifications` 9
    `Positioning`…) instead of portals + Floating UI; fixed-position elements Mantine portals
    (`Affix`) render where they're written, which `position: fixed` places the same way. Positioning options Mantine has (`position`, `offset`, `arrow*`,
    `middlewares` equivalents the kit supports) must be wired.
-4. **Mantine's own bugs** (props leaked as DOM attributes: `color`, `radius`, `justify`…) aren't copied.
-5. **Element changes the kit requires** (e.g. a kit part only takes a `<div>`), when no kit API
+4. **React's `<Activity>`.** `keepMountedMode: "activity"` keeps hidden content mounted with
+   `display: none`, as `"display-none"` does (state survives; server HTML includes it). A caller
+   that wants a component kept without its nodes uses Effect UI's `h.keepAlive`.
+5. **Identity is explicit.** Effect UI identifies stateful children by `key`; a view function
+   can't invent one. A stateful piece inside a frequently repeated view function (a Button's
+   loader transition) must not require a key in normal use: render the settled state, and use a
+   keyed child only when the caller passes `key` (or the component is rarely repeated).
+6. **Mantine's own bugs** (props leaked as DOM attributes: `color`, `radius`, `justify`…) aren't copied.
+7. **Element changes the kit requires** (e.g. a kit part only takes a `<div>`), when no kit API
    avoids them. Prefer the kit's `element` options first.
 
 Everything else is parity work, including:
