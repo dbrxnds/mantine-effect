@@ -6,7 +6,10 @@
  * (`root > steps > (step separator)* step`, `root > content`), classes, data
  * attributes and CSS variables, so Mantine's CSS styles it unchanged. Each
  * step is an UnstyledButton (`<button>`) whose click sends `onStepClick` when
- * the step is selectable, as Mantine's.
+ * the step is selectable, as Mantine's. A step's completed icon enters and
+ * leaves with Mantine's 200ms `pop` transition (the headless `Transition`),
+ * so each step has a Transition child: two Steppers under one parent need a
+ * `key`.
  *
  * Mantine reads its steps from `Stepper.Step` children; here they're the
  * `steps` option, one `StepperStepOptions` per `Stepper.Step` (its props, with
@@ -24,16 +27,18 @@
  *     completed: "Completed, click back button to get to previous step"
  *   })
  *
- * Root classes, style and attributes go through the options (`className`,
- * `style`, `attributes.root`, style props).
+ * `icon`, `completedIcon`, `progressIcon`, `label` and `description` may be a
+ * function of the step index, as Mantine's component-valued fragments
+ * (rendered with `step`).
  *
  * Declared divergences:
- * - The completed icon appears without Mantine's 200ms `pop` enter/leave
- *   transition: it's drawn with the transition's entered styles, or not at all.
- * - `icon`, `completedIcon`, `progressIcon`, `label` and `description` may be a
- *   function of the step index, as Mantine's component-valued fragments.
- * - Steps take no event handlers of their own (`onClick` …); the step click is
- *   `onStepClick`.
+ * - Composition (rule 2): `Stepper.Step` children are the `steps` list and
+ *   `Stepper.Completed` is `completed`; steps take no DOM handlers of their
+ *   own, the step click is `onStepClick`.
+ * - `keepMounted` keeps every step's content (and the completed content) in
+ *   the page, the inactive ones in `display: none` content elements, where
+ *   Mantine wraps each in React's `<Activity>`, which leaves hidden content
+ *   out of server HTML (see Collapse.ts).
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -62,6 +67,7 @@ import {
   rem
 } from "../core/units.ts"
 import { Loader } from "./Loader.ts"
+import { Transition } from "./Transition.ts"
 
 export type StepperSelector =
   | "root"
@@ -73,6 +79,7 @@ export type StepperSelector =
   | "verticalSeparator"
   | "stepWrapper"
   | "stepIcon"
+  | "stepIconContent"
   | "stepCompletedIcon"
   | "stepBody"
   | "stepLabel"
@@ -107,7 +114,7 @@ export interface StepperOptions<Msg> extends BoxProps, StylesApiProps<StepperSel
   /** The active step's index; `steps.length` shows `completed`. The caller owns it. */
   readonly active: number
   /** Maps a click on a selectable step to the caller's message. Without it no step is selectable. */
-  readonly onStepClick?: ((step: number) => Msg | undefined) | undefined
+  readonly onStepClick?: ((step: number) => NoInfer<Msg> | undefined) | undefined
   /** The steps, in order: Mantine's `Stepper.Step` children. */
   readonly steps: ReadonlyArray<StepperStepOptions<Msg>>
   /** Mantine's `Stepper.Completed` content. */
@@ -126,14 +133,21 @@ export interface StepperOptions<Msg> extends BoxProps, StylesApiProps<StepperSel
   readonly allowNextStepsSelect?: boolean | undefined
   /** Steps wrap onto several lines (horizontal). Default `true`. */
   readonly wrap?: boolean | undefined
+  /** Label beside (`right`, default) or below (`bottom`) the icon, horizontal only. */
+  readonly labelPosition?: "right" | "bottom" | undefined
+  /** Keeps every step's content in the page, hidden while inactive. */
+  readonly keepMounted?: boolean | undefined
   readonly autoContrast?: boolean | undefined
+  /** Names this Stepper's step transitions among its parent's children. */
+  readonly key?: string | undefined
 }
 
 const defaultProps: Partial<StepperOptions<unknown>> = {
   orientation: "horizontal",
   iconPosition: "left",
   allowNextStepsSelect: true,
-  wrap: true
+  wrap: true,
+  labelPosition: "right"
 }
 
 export const stepperVars = (
@@ -172,17 +186,6 @@ const CheckIcon = <Msg>(h: Html.H<Msg>, size: number | string = "60%") =>
       })
     )
 
-// Transition "pop", entered, as Mantine's Transition draws it.
-const popEntered = {
-  transitionProperty: "transform, opacity",
-  WebkitBackfaceVisibility: "hidden",
-  transitionDuration: "200ms",
-  transitionTimingFunction: "ease",
-  transformOrigin: "center center",
-  opacity: "1",
-  transform: "scale(1)"
-} as Html.Style
-
 type StepState = "stepProgress" | "stepCompleted" | "stepInactive"
 
 const Step = <Msg>(
@@ -195,8 +198,9 @@ const Step = <Msg>(
     readonly onClick: Msg | undefined
     readonly orientation: "horizontal" | "vertical"
     readonly iconPosition: "left" | "right"
+    readonly labelPosition: "right" | "bottom" | undefined
     readonly theme: MantineTheme
-    readonly unstyled: boolean | undefined
+    readonly transitionKey: string
   }
 ) => {
   const { state, step, theme, loading } = options
@@ -214,41 +218,53 @@ const Step = <Msg>(
       "--step-color": options.color ? getThemeColor(options.color, theme) : undefined
     } as Html.Style
   })
-  // StepperStep renders UnstyledButton with the step's classes.
+  // StepperStep renders UnstyledButton (its own `unstyled` isn't passed on).
   const unstyled = createStyles<"root", ThemeProps & StylesApiProps<"root"> & BoxProps>({
     name: "UnstyledButton",
     classes: UnstyledButtonClasses,
-    props: { theme, unstyled: options.unstyled, className: stepStyles.className }
+    props: { theme, className: stepStyles.className }
   })("root", { focusable: true })
   const label = fragment(options.label, step)
   const description = fragment(options.description, step)
-  const stepLoader = (color: string | undefined) =>
-    Loader(h, {
+  const stepLoader = (color: string | undefined) => {
+    const loader = getStyles("stepLoader")
+    return Loader(h, {
       size: "calc(var(--stepper-icon-size) / 2)",
       color,
       theme,
-      className: getStyles("stepLoader").className
+      className: loader.className,
+      style: loader.style as Html.Style
     })
+  }
   const root = applyBox(h.button, { ...stepStyles, className: unstyled.className }, {
-    mod: [{ "icon-position": options.iconPosition, "allow-click": options.allowStepClick }, options.mod],
+    mod: [{
+      iconPosition: options.iconPosition,
+      allowClick: options.allowStepClick,
+      labelPosition: options.labelPosition
+    }, options.mod],
     theme,
-    attrs: dataAttributes
+    attrs: { ...dataAttributes, type: "button", tabindex: options.allowStepClick ? "0" : "-1" }
   })
-    .attrs({ type: "button", tabindex: options.allowStepClick ? "0" : "-1" })
     .children(
       withIcon &&
         styled(h.span, getStyles, "stepWrapper").children(
           styled(h.span, getStyles, "stepIcon", { attrs: dataAttributes }).children(
-            state === "stepCompleted" &&
-              styled(h.span, getStyles, "stepCompletedIcon", { style: popEntered }).children(
-                loading === true
-                  ? stepLoader("var(--mantine-color-white)")
-                  : present(fragment(options.completedIcon, step))
-                  ? fragment(options.completedIcon, step)
-                  : CheckIcon(h, "60%")
-              ),
+            Transition(h, {
+              key: options.transitionKey,
+              props: { mounted: state === "stepCompleted", transition: "pop", duration: 200 },
+              view: (transition) =>
+                transition.shouldRender
+                  ? styled(h.span, getStyles, "stepCompletedIcon", { style: transition.styles }).children(
+                    loading === true
+                      ? stepLoader("var(--mantine-color-white)")
+                      : present(fragment(options.completedIcon, step))
+                      ? fragment(options.completedIcon, step)
+                      : CheckIcon(h, "60%")
+                  )
+                  : h.text("")
+            }) as View.Input<Msg>,
             state !== "stepCompleted" &&
-              h.span.children(
+              styled(h.span, getStyles, "stepIconContent").children(
                 loading === true
                   ? stepLoader(options.color)
                   : present(fragment(icon, step))
@@ -261,12 +277,12 @@ const Step = <Msg>(
               attrs: { "data-active": state === "stepCompleted" ? "true" : undefined }
             })
         ),
-      (present(label) || present(description)) &&
+      (present(options.label) || present(options.description)) &&
         styled(h.span, getStyles, "stepBody", {
           attrs: { "data-orientation": options.orientation, "data-icon-position": options.iconPosition }
         }).children(
-          present(label) && styled(h.span, getStyles, "stepLabel").children(label),
-          present(description) && styled(h.span, getStyles, "stepDescription").children(description)
+          present(options.label) && styled(h.span, getStyles, "stepLabel").children(label),
+          present(options.description) && styled(h.span, getStyles, "stepDescription").children(description)
         )
     )
   return options.onClick === undefined ? root : root.on("click", options.onClick)
@@ -277,6 +293,7 @@ export const Stepper = <Msg>(h: Html.H<Msg>, options: StepperOptions<Msg>) => {
   const { theme, active, steps } = props
   const orientation = props.orientation ?? "horizontal"
   const iconPosition = props.iconPosition ?? "left"
+  const labelPosition = orientation === "vertical" ? undefined : props.labelPosition
   const getStyles = createStyles<StepperSelector, typeof props>({
     name: "Stepper",
     classes: StepperClasses,
@@ -299,13 +316,14 @@ export const Stepper = <Msg>(h: Html.H<Msg>, options: StepperOptions<Msg>) => {
       progressIcon: present(item.progressIcon) ? item.progressIcon : props.progressIcon,
       color: item.color || props.color,
       iconPosition: item.iconPosition || iconPosition,
+      labelPosition,
       step: index,
       state,
       allowStepClick,
       onClick: allowStepClick ? props.onStepClick?.(index) : undefined,
       orientation,
       theme,
-      unstyled: props.unstyled
+      transitionKey: `${props.key ?? ""}step-${index}`
     }))
     if (orientation === "horizontal" && index !== steps.length - 1) {
       items.push(styled(h.div, getStyles, "separator", {
@@ -314,12 +332,26 @@ export const Stepper = <Msg>(h: Html.H<Msg>, options: StepperOptions<Msg>) => {
     }
   })
 
-  const content = active > steps.length - 1 ? props.completed : steps[active]?.children
+  const contentElement = (children: View.Input<Msg>, shown: boolean) =>
+    styled(h.div, getStyles, "content", shown ? {} : { style: { display: "none" } }).children(children)
+  const completedShown = active > steps.length - 1
+  const content = completedShown ? props.completed : steps[active]?.children
+  const contentSection = props.keepMounted === true
+    ? [
+      ...steps.map((step, index) => contentElement(step.children, active === index)),
+      props.completed !== undefined && contentElement(props.completed, completedShown)
+    ]
+    : present(content) && contentElement(content, true)
   return applyBox(h.div, getStyles("root"), { size: props.size, mod: props.mod, box: props, theme }).children(
     applyBox(h.div, getStyles("steps"), {
-      mod: { orientation, "icon-position": iconPosition, wrap: props.wrap === true && orientation !== "vertical" },
+      mod: {
+        orientation,
+        iconPosition,
+        labelPosition,
+        wrap: props.wrap === true && orientation !== "vertical"
+      },
       theme
     }).children(...items),
-    present(content) && styled(h.div, getStyles, "content").children(content)
+    contentSection
   )
 }

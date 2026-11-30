@@ -10,8 +10,9 @@
  *
  *   Notification(h, { title: "Saved", color: "teal", onClose: Msg.ClickedDismiss() }).children("Your note was saved.")
  *
- * Declared divergences: Mantine passes the close button's `color: "gray"`
- * through to the DOM as a `color` attribute; the port doesn't write it.
+ * Declared divergences: Mantine's bug (rule 6): Mantine passes the close
+ * button's `color: "gray"` through to the DOM as a `color` attribute; not
+ * copied.
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -85,10 +86,11 @@ export const Notification = <Msg>(h: Html.H<Msg>, options: NotificationOptions<M
           size: 28,
           color: props.color,
           theme,
-          ...props.loaderProps,
           className: loaderStyles.className,
           style: loaderStyles.style,
-          attributes: { root: loaderStyles.attributes }
+          attributes: { root: loaderStyles.attributes },
+          // Mantine spreads `loaderProps` after the loader's styles: its className and style win.
+          ...props.loaderProps
         }),
       styled(h.div, getStyles, "body").children(
         present(title) && styled(h.div, getStyles, "title").children(title),

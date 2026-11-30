@@ -18,10 +18,11 @@
  *     ]
  *   })
  *
- * Declared divergences: groups pass their state through
- * `children: (group) => …` instead of React context (see `Checkbox.ts`);
- * Mantine's uncontrolled `defaultChecked` isn't offered (the caller owns
- * `checked`); no `rootRef`, `wrapperProps` or `inert`.
+ * Declared divergences:
+ * - State ownership: the caller owns `checked` (and a group's `value`);
+ *   `defaultChecked`/`defaultValue`, `ref` and `rootRef` aren't ported.
+ * - Composition: groups pass their state through `children: (group) => …`
+ *   instead of React context (see `Checkbox.ts`).
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -38,15 +39,16 @@ import {
 } from "../core/styles.ts"
 import type { MantineTheme } from "../core/theme.ts"
 import { getRadius, getSize, type MantineRadius, type MantineSize } from "../core/units.ts"
-import { bindCheck, inlineInputId, type MultiGroup, multiGroup } from "./Checkbox.ts"
 import {
-  type InlineInputProps,
-  type InlineInputSelector,
-  type InputsGroupProps,
-  renderInlineInput,
-  renderInputsGroup
-} from "./InlineInput.ts"
-import { type InputWrapperSelector, present } from "./Input.ts"
+  bindCheck,
+  type CheckboxGroupOptions,
+  inlineDescribedBy,
+  inlineInputId,
+  renderInlineControl,
+  renderMultiGroup
+} from "./Checkbox.ts"
+import { type InlineInputProps, type InlineInputSelector } from "./InlineInput.ts"
+import { present } from "./Input.ts"
 
 export type SwitchSelector = InlineInputSelector | "track" | "trackLabel" | "thumb" | "input"
 
@@ -75,6 +77,11 @@ export interface SwitchOptions<Msg> extends InlineInputProps<Msg>, BoxProps, Sty
   readonly value?: string | undefined
   readonly checked?: boolean | undefined
   readonly disabled?: boolean | undefined
+  readonly readOnly?: boolean | undefined
+  readonly inert?: boolean | undefined
+  readonly "aria-describedby"?: string | undefined
+  /** Attributes on the root (Mantine's `wrapperProps`). */
+  readonly wrapperProps?: Readonly<Record<string, string | undefined>> | undefined
   readonly size?: MantineSize | (string & {}) | number | undefined
   readonly radius?: MantineRadius | undefined
   /** Theme color key or any CSS color of the checked track. */
@@ -89,7 +96,7 @@ export interface SwitchOptions<Msg> extends InlineInputProps<Msg>, BoxProps, Sty
   /** Default `true`. */
   readonly withThumbIndicator?: boolean | undefined
   /** Maps the new checked state to the caller's message. */
-  readonly onChange?: ((checked: boolean) => Msg | undefined) | undefined
+  readonly onChange?: ((checked: boolean) => NoInfer<Msg> | undefined) | undefined
   /** Set by `group.item`: the group's size, used when `size` isn't given. */
   readonly groupSize?: MantineSize | (string & {}) | number | undefined
 }
@@ -110,15 +117,19 @@ export const Switch = <Msg>(h: Html.H<Msg>, options: SwitchOptions<Msg> = {}) =>
   const id = inlineInputId(h, "Switch", props)
   const checked = props.checked === true
   const dataChecked = props.checked === undefined ? undefined : String(props.checked)
-  const input = applyBox(bindCheck(h.input, props.checked, props.onChange, props.disabled === true), getStyles("input"), {
+  const inert = props.inert ? "" : undefined
+  const input = applyBox(bindCheck(h.input, props.checked, props.onChange, props), getStyles("input"), {
     attrs: {
       value: props.value,
       name: props.name,
+      readonly: props.readOnly ? "" : undefined,
       disabled: props.disabled ? "" : undefined,
       "data-checked": dataChecked,
       id,
       type: "checkbox",
-      role: "switch"
+      role: "switch",
+      inert,
+      "aria-describedby": inlineDescribedBy(id, props.description, props.error, props["aria-describedby"])
     }
   })
   const error = typeof props.error === "string" ? props.error : present(props.error)
@@ -135,7 +146,7 @@ export const Switch = <Msg>(h: Html.H<Msg>, options: SwitchOptions<Msg> = {}) =>
     }).children(props.thumbIcon),
     styled(h.span, getStyles, "trackLabel").children(checked ? props.onLabel : props.offLabel)
   )
-  return renderInlineInput(h, [input, track], {
+  return renderInlineControl(h, [input, track], {
     staticSelector: "Switch",
     props,
     root: getStyles("root"),
@@ -150,30 +161,16 @@ export const Switch = <Msg>(h: Html.H<Msg>, options: SwitchOptions<Msg> = {}) =>
     labelElement: "span",
     variant: props.variant,
     mod: props.mod,
-    attrs: { "data-checked": dataChecked }
+    attrs: { "data-checked": dataChecked, inert, ...props.wrapperProps }
   })
 }
 
-export interface SwitchGroupOptions<Msg>
-  extends InputsGroupProps<Msg>, BoxProps, StylesApiProps<InputWrapperSelector>, ThemeProps
-{
-  readonly value?: ReadonlyArray<string> | undefined
-  /** Maps the new list of checked values to the caller's message. */
-  readonly onChange?: ((value: ReadonlyArray<string>) => Msg | undefined) | undefined
-  readonly readOnly?: boolean | undefined
-  readonly disabled?: boolean | undefined
-  readonly name?: string | undefined
-  /** The switches, given the group (`group.item(value)`). */
-  readonly children?: ((group: MultiGroup<Msg>) => View.Input<Msg>) | undefined
-}
+export interface SwitchGroupOptions<Msg> extends CheckboxGroupOptions<Msg> {}
 
-/** Mantine's `Switch.Group`. Returns the root. */
-export const SwitchGroup = <Msg>(h: Html.H<Msg>, options: SwitchGroupOptions<Msg> = {}) => {
-  const props = useProps("SwitchGroup", null, options)
-  return renderInputsGroup(
+/** Mantine's `Switch.Group`: the wrapper, the fieldset and the hidden input. Returns the root. */
+export const SwitchGroup = <Msg>(h: Html.H<Msg>, options: SwitchGroupOptions<Msg> = {}) =>
+  renderMultiGroup(
     h,
-    props,
-    { staticSelector: "SwitchGroup", role: "group" },
-    props.children?.(multiGroup<Msg>(props))
+    "SwitchGroup",
+    useProps("SwitchGroup", { hiddenInputValuesSeparator: "," } as Partial<SwitchGroupOptions<Msg>>, options)
   )
-}

@@ -1,40 +1,14 @@
 // @vitest-environment happy-dom
 import { Alert as MAlert, Notification as MNotification } from "@mantine/core"
 import { UiSchema } from "@effect/ui"
-import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import { assert, describe, it } from "@effect/vitest"
+import { describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
-import type { ReactElement } from "react"
 import { Alert } from "../src/components/Alert.ts"
 import { Notification } from "../src/components/Notification.ts"
-import { expectParity, m, type NormalNode, normalizeEffect, normalizeMantine, renderEffect, renderMantine } from "./parity.ts"
-
-/** Parity, minus attributes Mantine leaks onto the DOM (Notification's close button gets `color="gray"`). */
-const expectParityDropping = (
-  port: (h: Html.H<never>) => View.Input<never, never>,
-  mantine: ReactElement,
-  leaked: ReadonlyArray<string>
-) =>
-  Effect.map(renderEffect(port), (portHtml) => {
-    const strip = (nodes: ReadonlyArray<NormalNode | string>): ReadonlyArray<NormalNode | string> =>
-      nodes.map((node) =>
-        typeof node === "string" ? node : {
-          ...node,
-          attrs: Object.fromEntries(Object.entries(node.attrs).filter(([key]) => !leaked.includes(key))),
-          children: strip(node.children)
-        }
-      )
-    const mantineHtml = renderMantine(mantine)
-    try {
-      assert.deepStrictEqual(normalizeEffect(portHtml), strip(normalizeMantine(mantineHtml)))
-    } catch (error) {
-      ;(error as Error).message += `\n\nport:    ${portHtml}\nmantine: ${mantineHtml}`
-      throw error
-    }
-  })
+import { expectParity, m } from "./parity.ts"
 
 describe("Alert parity", () => {
   const cases: ReadonlyArray<[string, Record<string, unknown>]> = [
@@ -47,7 +21,21 @@ describe("Alert parity", () => {
     ["close button", { title: "T", withCloseButton: true, closeButtonLabel: "Dismiss" }],
     ["role and id", { role: "status", id: "my-alert", title: "T" }],
     ["style props", { mt: "md", className: "extra", style: { opacity: 0.5 }, classNames: { title: "t" } }],
-    ["unstyled", { unstyled: true, withCloseButton: true }]
+    ["unstyled", { unstyled: true, withCloseButton: true }],
+    ["light, transparent, default", { variant: "transparent", color: "lime" }],
+    ["default variant", { variant: "default" }],
+    ["css color, numeric radius", { color: "#00ff88", radius: 0 }],
+    ["responsive style props", { p: { base: "xs", lg: "xl" } }],
+    [
+      "Styles API",
+      {
+        title: "T",
+        withCloseButton: true,
+        classNames: { root: "r", wrapper: "w", body: "b", title: "t", label: "l", message: "m", closeButton: "c" },
+        styles: { message: { color: "red" }, closeButton: { margin: "1px" } },
+        attributes: { root: { "data-x": "1" }, closeButton: { "data-c": "2" }, label: { "data-l": "3" } }
+      }
+    ]
   ]
   for (const [name, props] of cases) {
     it.effect(name, () => expectParity((h) => Alert(h, props as any).children("Body"), m(MAlert, props, "Body")))
@@ -67,18 +55,34 @@ describe("Notification parity", () => {
     ["loading with loaderProps", { loading: true, loaderProps: { type: "bars" } }],
     ["close button props", { closeButtonProps: { "aria-label": "Hide", size: "sm" } }],
     ["style props", { mt: "md", className: "extra", role: "status", classNames: { title: "t" } }],
-    ["unstyled", { unstyled: true }]
+    ["unstyled", { unstyled: true }],
+    ["loaderProps className and style win over the loader's", {
+      loading: true,
+      classNames: { loader: "l" },
+      loaderProps: { className: "own", style: { margin: "2px" }, size: "xs" }
+    }],
+    ["loading hides the icon", { loading: true, icon: "!" }],
+    ["responsive style props", { m: { base: 2, md: 10 } }],
+    [
+      "Styles API",
+      {
+        title: "T",
+        classNames: { root: "r", icon: "i", body: "b", title: "t", description: "d", closeButton: "c" },
+        styles: { description: { color: "red" }, closeButton: { margin: "1px" } },
+        attributes: { root: { "data-x": "1" }, closeButton: { "data-c": "2" } },
+        icon: "!"
+      }
+    ]
   ]
+  // Notification gives its CloseButton `color: "gray"`, which Mantine leaks onto the <button> (its bug).
   for (const [name, props] of cases) {
     it.effect(name, () =>
-      expectParityDropping((h) => Notification(h, props as any).children("Body"), m(MNotification, props, "Body"), ["color"]))
+      expectParity((h) => Notification(h, props as any).children("Body"), m(MNotification, props, "Body"), { mantineQuirks: ["color"] }))
   }
   it.effect("icon", () =>
-    expectParityDropping(
+    expectParity(
       (h) => Notification(h, { icon: h.b("!"), title: "T" }).children("Body"),
-      m(MNotification, { icon: m("b", null, "!"), title: "T" }, "Body"),
-      ["color"]
-    ))
+      m(MNotification, { icon: m("b", null, "!"), title: "T" }, "Body"), { mantineQuirks: ["color"] }))
 })
 
 const Message = UiSchema.TaggedEnum({ ClickedDismissAlert: {}, ClickedDismissNotification: {} })

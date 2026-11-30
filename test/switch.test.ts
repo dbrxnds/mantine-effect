@@ -25,7 +25,12 @@ describe("Switch parity", () => {
     ["no thumb indicator", { withThumbIndicator: false }],
     ["label left", { label: "Dark", labelPosition: "left" }],
     ["name value", { name: "dark", value: "on" }],
-    ["style props", { mx: "lg", className: "x", label: "Dark" }]
+    ["style props", { mx: "lg", className: "x", label: "Dark" }],
+    ["readOnly", { readOnly: true, checked: true, onChange: noop }],
+    ["inert", { inert: true, label: "Dark" }],
+    ["described by", { description: "D", error: "E", "aria-describedby": "x" }],
+    ["number size", { size: 40 }],
+    ["wrapperProps", { wrapperProps: { title: "w" } }]
   ]
   for (const [name, props] of cases) {
     it.effect(name, () => expectParity((h) => Switch(h, { id: "s", ...props } as any), m(MSwitch, { id: "s", ...props })))
@@ -54,6 +59,40 @@ describe("SwitchGroup parity", () => {
         m(MSwitch, { id: "a", label: "Email", value: "email" }),
         m(MSwitch, { id: "b", label: "SMS", value: "sms" })
       )
+    ))
+})
+
+describe("SwitchGroup Mantine 9", () => {
+  it.effect("maxSelectedValues, hidden input, disabled", () =>
+    expectParity(
+      (h) =>
+        SwitchGroup(h, {
+          id: "g",
+          name: "ch",
+          maxSelectedValues: 1,
+          value: ["email"],
+          children: (group) => [
+            Switch(h, { id: "a", ...group.item("email") }),
+            Switch(h, { id: "b", ...group.item("sms") })
+          ]
+        }),
+      m(
+        MSwitch.Group,
+        { id: "g", name: "ch", maxSelectedValues: 1, value: ["email"], onChange: noop },
+        m(MSwitch, { id: "a", value: "email" }),
+        m(MSwitch, { id: "b", value: "sms" })
+      )
+    ))
+  it.effect("disabled group", () =>
+    expectParity(
+      (h) =>
+        SwitchGroup(h, {
+          id: "g",
+          disabled: true,
+          value: [],
+          children: (group) => Switch(h, { id: "a", ...group.item("email") })
+        }),
+      m(MSwitch.Group, { id: "g", disabled: true, value: [], onChange: noop }, m(MSwitch, { id: "a", value: "email" }))
     ))
 })
 
@@ -89,6 +128,12 @@ describe("Switch behaviour", () => {
       )
   })
   const dark = HtmlLocator.role("switch", { name: "Dark mode" })
+  const Locked = Html.component({ name: "Locked", model: Schema.Struct({}), message: SwitchMessage }).make({
+    init: () => ({}),
+    update: ($) => $.model,
+    view: (h) =>
+      Switch(h, { label: "Locked", readOnly: true, checked: true, onChange: (dark) => SwitchMessage.ToggledDarkMode({ dark }) })
+  })
 
   it.effect("toggling sends the new checked state", () =>
     Effect.gen(function*() {
@@ -100,5 +145,14 @@ describe("Switch behaviour", () => {
         .expect(Locator.tag("output")).toHaveText("true|sms")
         .click(dark)
         .expect(Locator.tag("output")).toHaveText("false|sms")
+    }))
+
+  it.effect("a read-only switch cancels the click", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(Locked, {})
+      s.click(HtmlLocator.role("switch", { name: "Locked" }))
+        .expectDefaultPrevented()
+        .expectIgnored()
+        .expect(HtmlLocator.role("switch", { name: "Locked" })).toBeChecked()
     }))
 })

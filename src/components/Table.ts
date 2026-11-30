@@ -1,7 +1,7 @@
 /**
  * Table and its parts — Mantine `Table`, `Table.Thead`, `Table.Tbody`,
- * `Table.Tfoot`, `Table.Tr`, `Table.Th`, `Table.Td` and `Table.Caption` on
- * Effect UI.
+ * `Table.Tfoot`, `Table.Tr`, `Table.Th`, `Table.Td`, `Table.Caption`,
+ * `Table.ScrollContainer` and `Table.DataRenderer` on Effect UI.
  *
  * Upstream: `@mantine/core/components/Table`. Same DOM (native table
  * elements), classes, data attributes and CSS variables. `Table` returns the
@@ -21,12 +21,19 @@
  *
  *   Table(h, { data: { head: ["Element", "Mass"], body: [["Carbon", "12.011"]] } })
  *
- * Declared divergences: the table's settings reach a part only through its
- * `table` option. With both `data` and children, Mantine ignores `data`; the
- * port renders the data rows, then the children. `Table.ScrollContainer` isn't
- * ported (it is a ScrollArea wrapper).
+ * With children, `data` is ignored, as in Mantine.
+ *
+ * `TableScrollContainer` wraps a table in a `ScrollArea` (or, with
+ * `type: "native"`, a scrolling `div`) with a minimum table width and a
+ * maximum height. Its content is the `children` option, as the ScrollArea is
+ * a component:
+ *
+ *   TableScrollContainer(h, { minWidth: 500, maxHeight: 300, children: Table(h).children(rows) })
+ *
+ * Declared divergences: Composition (item 2): the table's settings reach a
+ * part through its `table` option, as React context can't.
  */
-import type { View } from "@effect/ui"
+import { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { getThemeColor } from "../core/color.ts"
 import { TableClasses } from "../core/classes.ts"
@@ -41,6 +48,7 @@ import {
 } from "../core/styles.ts"
 import { getSpacing, type MantineSpacing, rem } from "../core/units.ts"
 import { boxElement, type BoxElement, mergeStylesApi } from "./Box.ts"
+import { ScrollArea, type ScrollAreaOptions } from "./ScrollArea.ts"
 
 export type TableSelector =
   | "table"
@@ -205,5 +213,89 @@ export const Table = <Msg>(h: Html.H<Msg>, options: TableOptions<Msg> = {}) => {
     box: props,
     theme: props.theme
   })
-  return props.data ? root.children(TableDataRenderer(h, { data: props.data, table: props, theme: props.theme })) : root
+  const data = props.data
+  if (!data) return root
+  // Mantine renders `children || data`: the data rows only without children.
+  return root.forward((node) => {
+    const element = View.build(node, [])
+    if (element.children.length > 0) return element
+    return {
+      ...element,
+      children: View.children(TableDataRenderer(h, { data, table: props, theme: props.theme })) as typeof element.children
+    }
+  })
+}
+
+export type TableScrollContainerSelector = "scrollContainer" | "scrollContainerInner"
+
+export interface TableScrollContainerOptions<Msg>
+  extends BoxProps, StylesApiProps<TableScrollContainerSelector>, ThemeProps
+{
+  /** `min-width` of the table: the container scrolls horizontally below it. */
+  readonly minWidth: number | string
+  /** `max-height` of the container: it scrolls vertically above it. */
+  readonly maxHeight?: number | string | undefined
+  /** `scrollarea` (Mantine's `ScrollArea`, the default) or `native` (`overflow: auto`). */
+  readonly type?: "scrollarea" | "native" | undefined
+  /** Options of the `ScrollArea`, with `type: "scrollarea"`. */
+  readonly scrollAreaProps?: Omit<ScrollAreaOptions<Msg>, "children"> | undefined
+  /** The table. */
+  readonly children?: View.Input<Msg> | undefined
+  readonly variant?: string | undefined
+  /** Names the container's `ScrollArea` among its parent's scroll areas. */
+  readonly key?: string | undefined
+}
+
+export const tableScrollContainerVars = (
+  _theme: unknown,
+  { minWidth, maxHeight, type }: Pick<TableScrollContainerOptions<unknown>, "minWidth" | "maxHeight" | "type">
+) => ({
+  scrollContainer: {
+    "--table-min-width": rem(minWidth),
+    "--table-max-height": rem(maxHeight),
+    "--table-overflow": type === "native" ? "auto" : undefined
+  }
+})
+
+export const TableScrollContainer = <Msg>(h: Html.H<Msg>, options: TableScrollContainerOptions<Msg>) => {
+  const props = useProps<TableScrollContainerOptions<Msg>>("TableScrollContainer", { type: "scrollarea" }, options)
+  const getStyles = createStyles<TableScrollContainerSelector, typeof props>({
+    name: "TableScrollContainer",
+    classes: TableClasses,
+    props,
+    rootSelector: "scrollContainer",
+    varsResolver: tableScrollContainerVars
+  })
+  const container = getStyles("scrollContainer")
+  const inner = applyBox(h.div, getStyles("scrollContainerInner"), {}).children(props.children)
+  if (props.type === "scrollarea") {
+    const {
+      classNames: _classNames,
+      styles: _styles,
+      vars: _vars,
+      attributes: _attributes,
+      unstyled: _unstyled,
+      className: _className,
+      style: _style,
+      minWidth: _minWidth,
+      maxHeight,
+      type: _type,
+      scrollAreaProps,
+      children: _children,
+      key,
+      ...box
+    } = props
+    return ScrollArea(h, {
+      offsetScrollbars: maxHeight ? "xy" : "x",
+      ...scrollAreaProps,
+      ...box,
+      ...(key === undefined ? {} : { key }),
+      className: container.className,
+      style: container.style as Html.Style,
+      attributes: { root: container.attributes },
+      children: inner
+    })
+  }
+  return applyBox(h.div, container, { variant: props.variant, mod: props.mod, box: props, theme: props.theme })
+    .children(inner)
 }

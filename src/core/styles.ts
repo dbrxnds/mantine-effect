@@ -111,11 +111,27 @@ export const cx = (...tokens: ReadonlyArray<string | false | null | undefined>):
 const resolveThemed = <A>(entry: A | ((theme: MantineTheme, props: any) => A) | undefined, theme: MantineTheme, props: unknown): A | undefined =>
   typeof entry === "function" ? (entry as (theme: MantineTheme, props: unknown) => A)(theme, props) : entry
 
+/** React's unitless CSS properties: a number there is written as is, elsewhere it gets `px`. */
+const UNITLESS: ReadonlySet<string> = new Set([
+  "animationIterationCount", "aspectRatio", "borderImageOutset", "borderImageSlice", "borderImageWidth",
+  "boxFlex", "boxFlexGroup", "boxOrdinalGroup", "columnCount", "columns", "flex", "flexGrow", "flexPositive",
+  "flexShrink", "flexNegative", "flexOrder", "gridArea", "gridRow", "gridRowEnd", "gridRowSpan", "gridRowStart",
+  "gridColumn", "gridColumnEnd", "gridColumnSpan", "gridColumnStart", "fontWeight", "lineClamp", "lineHeight",
+  "opacity", "order", "orphans", "scale", "tabSize", "widows", "zIndex", "zoom", "fillOpacity", "floodOpacity",
+  "stopOpacity", "strokeDasharray", "strokeDashoffset", "strokeMiterlimit", "strokeOpacity", "strokeWidth"
+])
+
+/** A style value as React writes it: numbers get `px` unless the property is unitless or custom. */
+export const cssValue = (property: string, value: unknown): string =>
+  typeof value === "number" && value !== 0 && !property.startsWith("--") && !UNITLESS.has(property)
+    ? `${value}px`
+    : String(value)
+
 const definedEntries = (record: Readonly<Record<string, unknown>> | undefined): Record<string, string> => {
   const out: Record<string, string> = {}
   if (!record) return out
   for (const [key, value] of Object.entries(record)) {
-    if (value !== undefined && value !== null && value !== false && value !== "") out[key] = String(value)
+    if (value !== undefined && value !== null && value !== false && value !== "") out[key] = cssValue(key, value)
   }
   return out
 }

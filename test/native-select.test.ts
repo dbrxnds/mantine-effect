@@ -17,20 +17,26 @@ describe("NativeSelect parity", () => {
     ["value", { data, value: "vue", onChange: noop }],
     ["label description error required", { data, label: "Framework", description: "Pick one", error: "Required", required: true }],
     ["boolean error", { data, error: true }],
+    ["success", { data, label: "Framework", success: "Nice" }],
     ["disabled size", { data, disabled: true, size: "lg", radius: "md" }],
+    ["xs", { data, size: "xs" }],
     ["filled", { data, variant: "filled", label: "Framework" }],
+    ["unstyled", { data, unstyled: true }],
     ["right section", { data, rightSection: "R", leftSection: "L" }],
+    ["right section props", { data, rightSectionWidth: 20, rightSectionPointerEvents: "all" }],
     ["groups", { data: [{ group: "Front", items: ["React", "Vue"] }, { group: "Back", items: [{ value: "go", label: "Go" }] }] }],
-    ["style props", { data, mt: "sm", className: "outer", name: "fw" }]
+    ["style props", { data, mt: "sm", className: "outer", name: "fw" }],
+    ["responsive style props", { data, mt: { base: "xs", lg: "xl" }, w: { base: 100, sm: 240 } }],
+    ["classNames", { data, classNames: { input: "ci", root: "cr", section: "cs" } }]
   ]
   for (const [name, props] of cases) {
     it.effect(name, () =>
       expectParity((h) => NativeSelect(h, { id: "s", ...props } as any), m(MNativeSelect, { id: "s", ...props })))
   }
-  it.effect("children", () =>
+  it.effect("children replace data", () =>
     expectParity(
-      (h) => NativeSelect(h, { id: "s" }).children(h.option.attr("value", "a").children("A")),
-      m(MNativeSelect, { id: "s" }, m("option", { value: "a" }, "A"))
+      (h) => NativeSelect(h, { id: "s", data: ["ignored"], children: h.option.attr("value", "a").children("A") }),
+      m(MNativeSelect, { id: "s", data: ["ignored"] }, m("option", { value: "a" }, "A"))
     ))
 })
 

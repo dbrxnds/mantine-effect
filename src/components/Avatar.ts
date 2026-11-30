@@ -13,13 +13,28 @@
  *     Avatar(h, { name: "Jane Doe", color: "initials", withinGroup: true })
  *   )
  *
- * Declared divergences: Mantine falls back to the placeholder when the image
- * fails to load (internal state); the port is stateless, so it renders the
- * `<img>` whenever `src` is set — send `onImageError` and drop `src` to show
- * the placeholder. React context tells an Avatar it's in a group; here pass
- * `withinGroup: true`. `component` (polymorphism) isn't supported.
+ * With a `src`, Mantine keeps whether the image failed in React state and
+ * falls back to the placeholder. Here that interaction state lives in the
+ * headless `AvatarImage` component, mounted when the avatar has a `key`
+ * (Effect UI identifies a stateful child by key, and an avatar is a
+ * frequently repeated view function that can't invent one): the image's
+ * `error` sets it, and a new `src` clears it (Mantine's
+ * `useEffect(() => setError(!src), [src])`). Without a `key` the avatar
+ * renders the image, Mantine's settled state, and `onImageError` tells the
+ * caller, which can drop `src` to show the placeholder.
+ *
+ * Polymorphic: `component` takes a tag name or a builder, `renderRoot` maps
+ * the styled root.
+ *
+ * Declared divergences:
+ * - Composition (rule 2): React context tells an Avatar it's in a group;
+ *   here pass `withinGroup: true`.
+ * - Identity is explicit (rule 5): the automatic fallback on an image
+ *   error needs a `key`; without one the caller handles `onImageError`.
  */
-import type { Html } from "@effect/ui/html"
+import { Subscription, UiSchema, type View } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema, Stream } from "effect"
 import { AvatarClasses } from "../core/classes.ts"
 import type { MantineGradient, MantineTheme } from "../core/theme.ts"
 import {
@@ -32,6 +47,7 @@ import {
   useProps
 } from "../core/styles.ts"
 import { getRadius, getSize, getSpacing, type MantineRadius, type MantineSize, type MantineSpacing } from "../core/units.ts"
+import { type PolymorphicProps, polymorphicRoot, renderRootWith } from "./UnstyledButton.ts"
 
 export type AvatarVariant =
   | "filled"
@@ -45,7 +61,9 @@ export type AvatarVariant =
 
 export type AvatarSelector = "root" | "image" | "placeholder"
 
-export interface AvatarOptions<Msg> extends BoxProps, StylesApiProps<AvatarSelector>, ThemeProps {
+export interface AvatarOptions<Msg>
+  extends BoxProps, StylesApiProps<AvatarSelector>, ThemeProps, PolymorphicProps<Msg>
+{
   /** `xs`…`xl`, a number of px or any CSS length. */
   readonly size?: MantineSize | (string & {}) | number | undefined
   readonly radius?: MantineRadius | undefined
@@ -65,8 +83,13 @@ export interface AvatarOptions<Msg> extends BoxProps, StylesApiProps<AvatarSelec
   readonly imageProps?: Readonly<Record<string, string | undefined>> | undefined
   /** Inside an `AvatarGroup`: what Mantine reads from the group's context. */
   readonly withinGroup?: boolean | undefined
-  /** The message the `<img>` sends when it fails to load. */
+  /** Sent when the image fails to load (the avatar then shows its placeholder). */
   readonly onImageError?: NoInfer<Msg> | undefined
+  /**
+   * Mounts the `AvatarImage` child under this key, so a failed image falls
+   * back to the placeholder by itself. Without one, handle `onImageError`.
+   */
+  readonly key?: string | undefined
 }
 
 /** Mantine's `getInitials`. */
@@ -100,7 +123,7 @@ export const getInitialsColor = (name: string, colors: ReadonlyArray<string> = d
   return colors[Math.abs(hash) % colors.length]!
 }
 
-export const avatarVars = (theme: MantineTheme, props: AvatarOptions<unknown>) => {
+export const avatarVars = (theme: MantineTheme, props: AvatarOptions<any>) => {
   const { size, radius, variant, gradient, color, autoContrast, name, allowedInitialsColors } = props
   const _color = color === "initials" && typeof name === "string" ? getInitialsColor(name, allowedInitialsColors) : color
   const colors = theme.variantColorResolver({
@@ -140,6 +163,52 @@ export const AvatarPlaceholderIcon = <Msg>(h: Html.H<Msg>) =>
       })
     )
 
+export const AvatarImageProps = Schema.Struct({ src: Schema.String })
+export type AvatarImageProps = typeof AvatarImageProps.Type
+
+/** The `src` whose image failed to load, if it's still the current one. */
+export const AvatarImageModel = Schema.Struct({ failed: Schema.NullOr(Schema.String) })
+export type AvatarImageModel = typeof AvatarImageModel.Type
+
+export const AvatarImageMessage = UiSchema.TaggedEnum({
+  FailedImage: { src: Schema.String },
+  ChangedSource: { src: Schema.String }
+})
+export type AvatarImageMessage = typeof AvatarImageMessage.Type
+
+export const AvatarImageEvents = UiSchema.TaggedEnum({ Failed: { src: Schema.String } })
+export type AvatarImageEvents = typeof AvatarImageEvents.Type
+
+/**
+ * Whether an avatar's image failed: Mantine's `error` state. Its parts give
+ * `failed` and the `image` part, which reports the `<img>`'s `error`.
+ */
+export const AvatarImage = Html.component({
+  name: "AvatarImage",
+  props: AvatarImageProps,
+  model: AvatarImageModel,
+  message: AvatarImageMessage,
+  events: AvatarImageEvents,
+  restore: false
+}).make({
+  init: () => ({ failed: null }),
+  update: ($, message) =>
+    AvatarImageMessage.match(message, {
+      FailedImage: ({ src }) =>
+        src === $.props.src ? $.evolve({ failed: src }).emit(AvatarImageEvents.Failed({ src })) : $.model,
+      // A new `src` gets a fresh try, as Mantine's effect on `src`.
+      ChangedSource: ({ src }) => $.model.failed !== null && $.model.failed !== src ? $.evolve({ failed: null }) : $.model
+    }),
+  subscriptions: ({ props }) => [
+    Subscription.make("src", props.src, (src: string) => Stream.make(AvatarImageMessage.ChangedSource({ src })))
+  ],
+  parts: (p, model) => ({
+    failed: model.failed === p.props.src,
+    /** The `<img>`, reporting its `error`. */
+    image: p.part((b) => b.on("error", AvatarImageMessage.FailedImage({ src: p.props.src })))
+  })
+})
+
 export const Avatar = <Msg>(h: Html.H<Msg>, options: AvatarOptions<Msg> = {}) => {
   const props = useProps("Avatar", null, options)
   const { theme, src } = props
@@ -149,7 +218,7 @@ export const Avatar = <Msg>(h: Html.H<Msg>, options: AvatarOptions<Msg> = {}) =>
     props,
     varsResolver: avatarVars
   })
-  const root = applyBox(h.div, getStyles("root"), {
+  const root = applyBox(polymorphicRoot(h, props.component, "div"), getStyles("root"), {
     variant: props.variant,
     size: props.size,
     mod: [{ "within-group": props.withinGroup }, props.mod],
@@ -157,17 +226,32 @@ export const Avatar = <Msg>(h: Html.H<Msg>, options: AvatarOptions<Msg> = {}) =>
     theme
   })
   // The hole is the placeholder: the caller's children replace the initials
-  // or the icon. With a `src`, the image is shown and children are dropped,
-  // as in Mantine.
+  // or the icon. While the image shows, children are dropped, as in Mantine.
   const placeholder = styled(h.span, getStyles, "placeholder", { attrs: { title: props.alt } })
   return placeholder.forward((node) => {
-    if (src) {
-      const image = styled(h.img, getStyles, "image", { attrs: { ...props.imageProps, src, alt: props.alt } })
-      return root.children(props.onImageError !== undefined ? image.on("error", props.onImageError) : image)
-    }
     const given = node.content !== undefined && node.content.length > 0
-    return root.children(
-      given ? node : node.children((typeof props.name === "string" && getInitials(props.name)) || AvatarPlaceholderIcon(h))
+    const fallback = given
+      ? node
+      : node.children((typeof props.name === "string" && getInitials(props.name)) || AvatarPlaceholderIcon(h))
+    if (!src) return renderRootWith(root.children(fallback), props.renderRoot)
+    // Mantine spreads `imageProps` first, then the image's class, style, `src` and `alt`.
+    const image = applyBox(h.img.attrs({ ...props.imageProps }), getStyles("image")).attrs({ src, alt: props.alt })
+    if (props.key === undefined) {
+      return renderRootWith(
+        root.children(props.onImageError !== undefined ? image.on("error", props.onImageError) : image),
+        props.renderRoot
+      )
+    }
+    return renderRootWith(
+      root.children(
+        AvatarImage(h, {
+          key: props.key,
+          props: { src },
+          onEmit: { Failed: () => props.onImageError },
+          view: (avatarImage) => avatarImage.failed ? fallback : avatarImage.image(image)
+        }) as unknown as View.Child<Msg, never>
+      ),
+      props.renderRoot
     )
   })
 }

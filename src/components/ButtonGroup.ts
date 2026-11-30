@@ -9,9 +9,9 @@
  *
  *   ButtonGroup(h).children(Button(h).children("One"), ButtonGroupSection(h).children("2"), Button(h).children("Three"))
  *
- * Declared divergences: Mantine passes unknown props through to the DOM, so a
- * `color` given to ButtonGroupSection becomes a `color` attribute there; the
- * port doesn't write it.
+ * Declared divergences: Mantine's bug (rule 6): Mantine passes unknown props
+ * through to the DOM, so a `color` given to ButtonGroupSection leaks as a
+ * `color` attribute; not copied.
  */
 import type { Html } from "@effect/ui/html"
 import { ButtonClasses } from "../core/classes.ts"

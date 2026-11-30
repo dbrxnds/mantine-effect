@@ -9,13 +9,13 @@
  *
  *   Text(h, { size: "sm", c: "dimmed", lineClamp: 2 }).children(description)
  *
- * Declared divergences: Mantine also leaks the deprecated `color` prop onto
- * the element as a DOM `color` attribute; the port only writes
- * `--text-color`. With `span: true` and no `component` the builder's static
- * type is still the `<p>` one.
+ * With `span: true` and no `component` the builder's static type is still the
+ * `<p>` one (the element is a `<span>`).
+ *
+ * Declared divergences: none.
  */
 import type { Html } from "@effect/ui/html"
-import { getGradient, getThemeColor } from "../core/color.ts"
+import { getGradient } from "../core/color.ts"
 import { TextClasses } from "../core/classes.ts"
 import type { MantineGradient, MantineTheme } from "../core/theme.ts"
 import {
@@ -37,12 +37,12 @@ export interface TextOptions<T extends Html.ContainerTag = "p">
   readonly component?: T | undefined
   /** Font size and line height: a theme key, a number of px or any CSS length. */
   readonly size?: MantineSize | (string & {}) | number | undefined
-  /** Theme color key or any CSS color (Mantine's deprecated `color`; prefer the `c` style prop). */
-  readonly color?: string | undefined
   /** Lines shown before an ellipsis. */
   readonly lineClamp?: number | undefined
   /** Truncates the text with an ellipsis, at the `end` (`true`) or `start`. */
   readonly truncate?: "end" | "start" | boolean | undefined
+  /** `text-wrap`. */
+  readonly textWrap?: "wrap" | "nowrap" | "balance" | "pretty" | "stable" | (string & {}) | undefined
   /** `line-height: 1`. */
   readonly inline?: boolean | undefined
   /** Inherits font properties from the parent. */
@@ -59,14 +59,14 @@ const getTextTruncate = (truncate: TextOptions["truncate"]) =>
 
 export const textVars = (
   theme: MantineTheme,
-  { variant, lineClamp, gradient, size, color }: TextOptions<Html.ContainerTag>
+  { variant, lineClamp, gradient, size, textWrap }: TextOptions<Html.ContainerTag>
 ) => ({
   root: {
     "--text-fz": getFontSize(size),
     "--text-lh": getLineHeight(size),
     "--text-gradient": variant === "gradient" ? getGradient(gradient, theme) : undefined,
     "--text-line-clamp": typeof lineClamp === "number" ? lineClamp.toString() : undefined,
-    "--text-color": color ? getThemeColor(color, theme) : undefined
+    "--text-text-wrap": textWrap
   }
 })
 

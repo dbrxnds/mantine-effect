@@ -6,14 +6,21 @@
  * Upstream: `@mantine/core/components/Progress`. Same DOM, classes, data
  * attributes, ARIA and CSS variables. `Progress` is the root with one
  * section and returns the root builder. The compound parts return their
- * own element: `ProgressRoot(h).children(ProgressSection(h, { value: 40 }).children(ProgressLabel(h).children("40%")))`.
+ * own element, and take the root's options as `root`, as Mantine's
+ * context gives them:
  *
- * Declared divergences: Mantine's sections and labels read the root's
- * Styles API (`classNames`, `styles`, `unstyled`, `attributes`) and
- * `autoContrast` from React context. Here each compound part takes them in
- * its own options (keyed by its own selector); `Progress` passes its own to
- * its section, as Mantine does. Mantine passes the root's `radius` through
- * to the DOM as a `radius` attribute; the port doesn't write it.
+ *   const root = { size: "xl", autoContrast: true } as const
+ *   ProgressRoot(h, root).children(
+ *     ProgressSection(h, { root, value: 40, color: "cyan" }).children(ProgressLabel(h, { root }).children("40%"))
+ *   )
+ *
+ * Declared divergences:
+ * - Composition (rule 2): Mantine's sections and labels read the root's Styles API
+ *   (`classNames`, `styles`, `unstyled`, `attributes`, `vars`) and
+ *   `autoContrast` from React context; here they take the root's options as
+ *   `root` (a parent options object passed to parts).
+ * - Mantine's bug (rule 6): it passes the root's `radius` through to the DOM as a
+ *   `radius` attribute; the port doesn't write it.
  */
 import type { Html } from "@effect/ui/html"
 import { getAutoContrastValue, getContrastColor, getThemeColor } from "../core/color.ts"
@@ -23,6 +30,7 @@ import {
   applyBox,
   type BoxProps,
   createStyles,
+  cx,
   type GetStyles,
   type StylesApiProps,
   type ThemeProps,
@@ -41,7 +49,14 @@ export interface ProgressRootOptions extends BoxProps, StylesApiProps<ProgressSe
   /** Width transition duration, in ms. */
   readonly transitionDuration?: number | undefined
   readonly orientation?: "horizontal" | "vertical" | undefined
+  readonly variant?: string | undefined
 }
+
+/** What a part reads from its root: Mantine's Progress context. */
+export type ProgressContext = Pick<
+  ProgressRootOptions,
+  "classNames" | "styles" | "unstyled" | "attributes" | "vars" | "autoContrast" | "theme"
+>
 
 export interface ProgressSectionOptions extends BoxProps, StylesApiProps<"section">, ThemeProps {
   /** Percentage, 0–100. */
@@ -53,12 +68,15 @@ export interface ProgressSectionOptions extends BoxProps, StylesApiProps<"sectio
   readonly animated?: boolean | undefined
   /** Writes `role="progressbar"` and its `aria-value*` attributes. Defaults to `true`. */
   readonly withAria?: boolean | undefined
-  /** The root's `autoContrast`, as Mantine's context gives it. */
-  readonly autoContrast?: boolean | undefined
   readonly "aria-label"?: string | undefined
+  /** The root's options, as Mantine's context gives them. */
+  readonly root?: ProgressContext | undefined
 }
 
-export interface ProgressLabelOptions extends BoxProps, StylesApiProps<"label">, ThemeProps {}
+export interface ProgressLabelOptions extends BoxProps, StylesApiProps<"label">, ThemeProps {
+  /** The root's options, as Mantine's context gives them. */
+  readonly root?: ProgressContext | undefined
+}
 
 export interface ProgressOptions extends ProgressRootOptions {
   /** Percentage, 0–100. */
@@ -85,22 +103,35 @@ const rootStyles = (props: ProgressRootOptions & { readonly theme: MantineTheme 
     varsResolver: progressVars
   })
 
-export const ProgressRoot = <Msg>(h: Html.H<Msg>, options: ProgressRootOptions = {}) => {
-  const props = useProps("ProgressRoot", null, options)
-  return applyBox(h.div, rootStyles(props)("root"), {
+/** The root's `getStyles`, as a part reads it from context (no root vars resolver: parts use none). */
+const contextStyles = (root: ProgressContext | undefined, theme: MantineTheme) =>
+  rootStyles({ ...root, theme: root?.theme ?? theme })
+
+const rootElement = <Msg>(
+  h: Html.H<Msg>,
+  getStyles: GetStyles<ProgressSelector>,
+  props: ProgressRootOptions & { readonly theme: MantineTheme }
+) =>
+  applyBox(h.div, getStyles("root"), {
+    variant: props.variant,
     size: props.size,
     mod: [{ orientation: props.orientation }, props.mod],
     box: props,
     theme: props.theme
   })
+
+export const ProgressRoot = <Msg>(h: Html.H<Msg>, options: ProgressRootOptions = {}) => {
+  const props = useProps("ProgressRoot", null, options)
+  return rootElement(h, rootStyles(props), props)
 }
 
 const section = <Msg>(
   h: Html.H<Msg>,
   getStyles: GetStyles<ProgressSelector>,
-  props: ProgressSectionOptions & { readonly theme: MantineTheme }
+  props: ProgressSectionOptions & { readonly theme: MantineTheme },
+  autoContrast: boolean | undefined
 ) => {
-  const { value, color, theme, striped, animated, autoContrast } = props
+  const { value, color, theme, striped, animated } = props
   const aria = props.withAria === false ? {} : {
     role: "progressbar",
     "aria-valuemax": "100",
@@ -111,8 +142,9 @@ const section = <Msg>(
   return applyBox(
     h.div,
     getStyles("section", {
-      className: props.className,
+      className: cx(props.classNames?.section, props.className),
       style: {
+        ...props.styles?.section,
         ...props.style,
         "--progress-section-size": `${value}%`,
         "--progress-section-color": getThemeColor(color, theme),
@@ -130,30 +162,24 @@ const section = <Msg>(
   )
 }
 
-/** One bar segment. Its Styles API props are keyed `section`, as Mantine's root's. */
+/** One bar segment. */
 export const ProgressSection = <Msg>(h: Html.H<Msg>, options: ProgressSectionOptions) => {
   const props = useProps("ProgressSection", { withAria: true }, options)
-  const getStyles = createStyles<ProgressSelector, any>({
-    name: "Progress",
-    classes: ProgressClasses,
-    props: { theme: props.theme, classNames: props.classNames, styles: props.styles, unstyled: props.unstyled, attributes: props.attributes, vars: props.vars }
-  })
-  return section(h, getStyles, props)
+  return section(h, contextStyles(props.root, props.theme), props, props.root?.autoContrast)
 }
 
-/** A section's label. Its Styles API props are keyed `label`. */
+/** A section's label. */
 export const ProgressLabel = <Msg>(h: Html.H<Msg>, options: ProgressLabelOptions = {}) => {
   const props = useProps("ProgressLabel", null, options)
-  const getStyles = createStyles<ProgressSelector, any>({
-    name: "Progress",
-    classes: ProgressClasses,
-    props: { theme: props.theme, classNames: props.classNames, styles: props.styles, unstyled: props.unstyled, attributes: props.attributes, vars: props.vars }
-  })
-  return applyBox(h.div, getStyles("label", { className: props.className, style: props.style }), {
-    mod: props.mod,
-    box: props,
-    theme: props.theme
-  })
+  const getStyles = contextStyles(props.root, props.theme)
+  return applyBox(
+    h.div,
+    getStyles("label", {
+      className: cx(props.classNames?.label, props.className),
+      style: { ...props.styles?.label, ...props.style }
+    }),
+    { mod: props.mod, box: props, theme: props.theme }
+  )
 }
 
 /** A root with one section of `value` percent. */
@@ -162,22 +188,21 @@ export const Progress = <Msg>(h: Html.H<Msg>, options: ProgressOptions) => {
   const { value, color, striped, animated, "aria-label": label, ...rootOptions } = props
   const root = { ...useProps("ProgressRoot", null, rootOptions), theme: props.theme }
   const getStyles = rootStyles(root)
-  return applyBox(h.div, getStyles("root"), {
-    size: root.size,
-    mod: [{ orientation: root.orientation }, root.mod],
-    box: root,
-    theme: root.theme
-  }).children(
-    section(h, getStyles, {
-      ...useProps<ProgressSectionOptions>("ProgressSection", { withAria: true }, {
-        value,
-        color,
-        striped,
-        animated,
-        "aria-label": label
-      }),
-      theme: props.theme,
-      autoContrast: root.autoContrast
-    })
+  return rootElement(h, getStyles, root).children(
+    section(
+      h,
+      getStyles,
+      {
+        ...useProps<ProgressSectionOptions>("ProgressSection", { withAria: true }, {
+          value,
+          color,
+          striped,
+          animated,
+          "aria-label": label
+        }),
+        theme: props.theme
+      },
+      root.autoContrast
+    )
   )
 }

@@ -6,18 +6,13 @@ import { Chip as MChip } from "@mantine/core"
 import { describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import { Chip, ChipGroup } from "../src/components/Chip.ts"
-import { assert } from "@effect/vitest"
-import { expectParity, m, normalizeEffect, normalizeMantine, renderEffect, renderMantine } from "./parity.ts"
+import { expectParity, m } from "./parity.ts"
 
 const noop = () => {}
 
 // Mantine leaks `color` and `radius` onto the chip's <input> as DOM attributes;
-// the port only writes them as CSS variables, so those two are dropped from Mantine's side.
-const expectParityWithoutLeaks = (port: Parameters<typeof renderEffect>[0], mantine: Parameters<typeof renderMantine>[0]) =>
-  Effect.map(renderEffect(port), (portHtml) => {
-    const mantineHtml = renderMantine(mantine).replace(/ (color|radius)="[^"]*"/g, "")
-    assert.deepStrictEqual(normalizeEffect(portHtml), normalizeMantine(mantineHtml))
-  })
+// the port only writes them as CSS variables.
+const leaks = { mantineQuirks: ["color", "radius"] }
 
 describe("Chip parity", () => {
   const cases: ReadonlyArray<[string, Record<string, unknown>]> = [
@@ -30,13 +25,17 @@ describe("Chip parity", () => {
     ["disabled", { disabled: true }],
     ["no icon", { checked: true, icon: null, onChange: noop }],
     ["radio", { type: "radio", name: "size", value: "s" }],
-    ["style props", { mt: 4, className: "x" }]
+    ["style props", { mt: 4, className: "x" }],
+    ["readOnly", { readOnly: true, checked: true, onChange: noop }],
+    ["wrapperProps", { wrapperProps: { title: "w" } }],
+    ["number size", { size: 26 }]
   ]
   for (const [name, props] of cases) {
     it.effect(name, () =>
-      expectParityWithoutLeaks(
+      expectParity(
         (h) => Chip(h, { id: "c", ...props } as any).children("Label"),
-        m(MChip, { id: "c", ...props }, "Label")
+        m(MChip, { id: "c", ...props }, "Label"),
+        leaks
       ))
   }
   it.effect("custom icon", () =>
@@ -103,6 +102,8 @@ describe("Chip behaviour", () => {
       h.div.children(
         Chip(h, { checked: model.awesome, onChange: (awesome) => ChipMessage.ToggledAwesome({ awesome }) })
           .children("Awesome"),
+        Chip(h, { value: "fixed", checked: true, readOnly: true, onChange: (awesome) => ChipMessage.ToggledAwesome({ awesome }) })
+          .children("Fixed"),
         ChipGroup(h, {
           value: model.size,
           onChange: (size) => ChipMessage.PickedSize({ size }),
@@ -123,5 +124,14 @@ describe("Chip behaviour", () => {
         .click(HtmlLocator.role("radio", { name: "Large" }))
         .expect(Locator.tag("output")).toHaveText("true|l")
         .expect(HtmlLocator.role("radio", { name: "Large" })).toBeChecked()
+    }))
+
+  it.effect("a read-only chip cancels the click", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(Filters, {})
+      s.click(HtmlLocator.role("checkbox", { name: "Fixed" }))
+        .expectDefaultPrevented()
+        .expectIgnored()
+        .expect(Locator.tag("output")).toHaveText("false|s")
     }))
 })

@@ -3,19 +3,23 @@
  * `ActionIcon`, `ActionIcon.Group` and `ActionIcon.GroupSection` on Effect UI.
  *
  * Upstream: `@mantine/core/components/ActionIcon`. Same DOM
- * (`button > [loader] span.icon`), classes, data attributes and CSS
- * variables. A press sends `onPress` (Mantine's `onClick`). ActionIcon
- * returns the icon builder: `.children(...)` lands where Mantine puts
- * `children`. The groups return their root.
+ * (`button > [loader] span.icon`), classes, data attributes, ARIA
+ * (`aria-busy` while loading) and CSS variables. A press sends `onPress`
+ * (Mantine's `onClick`). With a `key`, the loader slides in and out with
+ * Mantine's 150ms `slide-down` transition through the headless `Transition`
+ * child; without one it renders in its settled state, as Mantine's server
+ * render does (see Button). Polymorphic as Button: `component` (tag or
+ * builder), `renderRoot`, `href`.
+ *
+ * ActionIcon returns the icon builder: `.children(...)` lands where Mantine
+ * puts `children`. The groups return their root.
  *
  *   ActionIcon(h, { variant: "light", "aria-label": "Settings", onPress: Msg.ClickedSettings() }).children(icon)
  *
- * Declared divergences: the loader appears without Mantine's 150ms
- * slide-down transition (its end state, as Mantine renders it once
- * mounted); `component` (polymorphism) other than `href` → `<a>` isn't
- * supported. Mantine passes unknown props through to the DOM, so a `color`
- * or `size` given to ActionIconGroupSection becomes a DOM attribute there;
- * the port writes `size` as `data-size` (as Mantine's Box) and drops `color`.
+ * Declared divergences:
+ * - Identity is explicit (rule 5): without `key`, no loader animation.
+ * - Mantine's bug (rule 6): a group section's `color` leaks onto the DOM as
+ *   an attribute; not copied.
  */
 import type { Html } from "@effect/ui/html"
 import { ActionIconClasses } from "../core/classes.ts"
@@ -30,8 +34,15 @@ import {
   useProps
 } from "../core/styles.ts"
 import { getFontSize, getRadius, getSize, type MantineRadius, type MantineSize, rem } from "../core/units.ts"
+import { loaderTransition } from "./Button.ts"
 import { Loader, type LoaderOptions } from "./Loader.ts"
-import { unstyledButtonStyles } from "./UnstyledButton.ts"
+import {
+  type AnyElement,
+  type PolymorphicProps,
+  renderRootWith,
+  unstyledButtonRoot,
+  unstyledButtonStyles
+} from "./UnstyledButton.ts"
 
 export type ActionIconVariant =
   | "filled"
@@ -48,7 +59,9 @@ export type ActionIconSize = MantineSize | `input-${MantineSize}` | (string & {}
 
 export type ActionIconSelector = "root" | "icon" | "loader"
 
-export interface ActionIconOptions<Msg> extends BoxProps, StylesApiProps<ActionIconSelector>, ThemeProps {
+export interface ActionIconOptions<Msg>
+  extends BoxProps, StylesApiProps<ActionIconSelector>, ThemeProps, PolymorphicProps<Msg>
+{
   readonly size?: ActionIconSize | undefined
   readonly radius?: MantineRadius | undefined
   /** Theme color key or any CSS color. Defaults to `theme.primaryColor`. */
@@ -57,6 +70,9 @@ export interface ActionIconOptions<Msg> extends BoxProps, StylesApiProps<ActionI
   readonly autoContrast?: boolean | undefined
   readonly variant?: ActionIconVariant | undefined
   readonly disabled?: boolean | undefined
+  /** Mantine's `data-disabled`: looks disabled, stays focusable; clicks are cancelled and send nothing. */
+  readonly "data-disabled"?: boolean | undefined
+  /** Shows the loader and disables the icon. A boolean mounts the loader's transition. */
   readonly loading?: boolean | undefined
   readonly loaderProps?: LoaderOptions | undefined
   readonly "aria-label"?: string | undefined
@@ -69,9 +85,11 @@ export interface ActionIconOptions<Msg> extends BoxProps, StylesApiProps<ActionI
   readonly onPress?: NoInfer<Msg> | undefined
   /** Renders the root as a link, as Mantine's `component="a" href=…`. */
   readonly href?: string | undefined
+  /** Animates the loader: mounts its Transition child under this key. Without one, no animation. */
+  readonly key?: string | undefined
 }
 
-export const actionIconVars = (theme: MantineTheme, props: ActionIconOptions<unknown>) => {
+export const actionIconVars = (theme: MantineTheme, props: ActionIconOptions<any>) => {
   const { size, radius, variant, gradient, color, autoContrast } = props
   const colors = theme.variantColorResolver({
     color: color || theme.primaryColor,
@@ -96,51 +114,53 @@ export const actionIconVars = (theme: MantineTheme, props: ActionIconOptions<unk
 export const ActionIcon = <Msg>(h: Html.H<Msg>, options: ActionIconOptions<Msg> = {}) => {
   const props = useProps("ActionIcon", null, options)
   const { theme, disabled, loading } = props
+  const dataDisabled = props["data-disabled"] === true
   const getStyles = createStyles<ActionIconSelector, typeof props>({
     name: ["ActionIcon", props.staticSelector ?? ""],
     classes: ActionIconClasses,
     props,
     varsResolver: actionIconVars
   })
-  const rootStyles = unstyledButtonStyles(getStyles("root", { active: !disabled && !loading }), {
+  const rootStyles = unstyledButtonStyles(getStyles("root", { active: !disabled && !loading && !dataDisabled }), {
     theme,
     unstyled: props.unstyled
   })
-  const boxOptions = {
-    variant: props.variant,
-    size: props.size,
-    mod: [{ loading, disabled }, props.mod],
-    box: props,
-    theme,
-    attrs: { "aria-label": props["aria-label"], ...props.attrs }
-  }
   const icon = styled(h.span, getStyles, "icon", { mod: { loading } })
   return icon.forward((iconNode) => {
-    const content = [
-      loading === true &&
-      styled(h.span, getStyles, "loader", {
-        style: {
-          transitionProperty: "transform, opacity",
-          WebkitBackfaceVisibility: "hidden",
-          transitionDuration: "150ms",
-          transitionTimingFunction: "ease",
-          transformOrigin: "top",
-          opacity: "1",
-          transform: "translateY(0)"
-        }
-      }).attr("aria-hidden", "true").children(
-        Loader(h, { color: "var(--ai-color)", size: "calc(var(--ai-size) * 0.55)", theme, ...props.loaderProps })
-      ),
+    const root = applyBox(
+      unstyledButtonRoot(h, {
+        component: props.component,
+        href: props.href,
+        type: props.type,
+        disabled: disabled === true || loading === true
+      }),
+      rootStyles,
+      {
+        variant: props.variant,
+        size: props.size,
+        mod: [{ loading, disabled: disabled || dataDisabled }, props.mod],
+        box: props,
+        theme,
+        attrs: { "aria-busy": loading ? "true" : undefined, "aria-label": props["aria-label"], ...props.attrs }
+      }
+    ).children(
+      loaderTransition(h, {
+        key: props.key,
+        loading,
+        transition: "slide-down",
+        loader: (style) =>
+          styled(h.span, getStyles, "loader", { style }).attr("aria-hidden", "true").children(
+            Loader(h, { color: "var(--ai-color)", size: "calc(var(--ai-size) * 0.55)", theme, ...props.loaderProps })
+          )
+      }),
       iconNode
-    ]
-    if (props.href !== undefined) {
-      return applyBox(h.a, rootStyles, boxOptions).attr("href", props.href).children(...content)
-    }
-    const root = applyBox(h.button, rootStyles, boxOptions)
-      .attr("type", props.type ?? "button")
-      .disabled(disabled === true || loading === true)
-      .children(...content)
-    return !disabled && !loading && props.onPress !== undefined ? root.on("click", props.onPress) : root
+    )
+    const pressable: AnyElement<Msg> = dataDisabled
+      ? root.on("click", () => undefined, { preventDefault: "always" })
+      : !disabled && !loading && props.onPress !== undefined
+      ? root.on("click", props.onPress)
+      : root
+    return renderRootWith(pressable, props.renderRoot)
   })
 }
 

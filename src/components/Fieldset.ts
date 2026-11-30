@@ -9,8 +9,9 @@
  *
  *   Fieldset(h, { legend: "Personal information", variant: "filled" }).children(TextInput(h, { label: "Name" }))
  *
- * Declared divergences: Mantine leaks `radius` onto the `<fieldset>` as a
- * DOM attribute; the port only writes `--fieldset-radius`.
+ * Declared divergences: Mantine's own bugs (4): Mantine leaks `radius` onto
+ * the `<fieldset>` as a DOM attribute; the port only writes
+ * `--fieldset-radius`.
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

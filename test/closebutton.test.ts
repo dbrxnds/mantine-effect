@@ -5,6 +5,7 @@ import { Html } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
+import { createElement } from "react"
 import { CloseButton } from "../src/components/CloseButton.ts"
 import { UnstyledButton } from "../src/components/UnstyledButton.ts"
 import { expectParity, m } from "./parity.ts"
@@ -37,11 +38,27 @@ describe("CloseButton parity", () => {
     ["disabled", { disabled: true }],
     ["style props", { mt: "md", className: "extra", style: { color: "red" } }],
     ["aria-label", { "aria-label": "Close modal" }],
-    ["unstyled", { unstyled: true }]
+    ["unstyled", { unstyled: true }],
+    ["data-disabled", { "data-disabled": true }],
+    ["css size and icon size", { size: "2rem", iconSize: "1rem" }],
+    ["responsive style props", { m: { base: 1, lg: 8 } }],
+    [
+      "Styles API",
+      { classNames: { root: "r" }, styles: { root: { color: "red" } }, attributes: { root: { "data-x": "1" } }, mod: "m" }
+    ]
   ]
   for (const [name, props] of cases) {
     it.effect(name, () => expectParity((h) => CloseButton(h, props as any), m(MCloseButton, props)))
   }
+  it.effect("staticSelector", () =>
+    expectParity((h) => CloseButton(h, { staticSelector: "Pill" }), m(MCloseButton, { __staticSelector: "Pill" })))
+  it.effect("component builder", () =>
+    expectParity((h) => CloseButton(h, { component: h.a.attr("href", "/") }), m(MCloseButton, { component: "a", href: "/" })))
+  it.effect("renderRoot", () =>
+    expectParity(
+      (h) => CloseButton(h, { renderRoot: (root) => root.attr("data-wrapped", "true") }),
+      m(MCloseButton, { renderRoot: (props: object) => createElement("button", { ...props, "data-wrapped": "true" }) })
+    ))
   it.effect("custom icon and children", () =>
     expectParity(
       (h) => CloseButton(h, { icon: h.b("X") }).children("label"),
@@ -62,6 +79,7 @@ const Closable = Html.component({
     h.div(
       CloseButton(h, { "aria-label": "Close", onPress: Message.ClickedClose() }),
       CloseButton(h, { "aria-label": "Disabled", disabled: true, onPress: Message.ClickedClose() }),
+      CloseButton(h, { "aria-label": "Looks off", "data-disabled": true, onPress: Message.ClickedClose() }),
       h.p.attr("role", "status").children(String(model.closed))
     )
 })
@@ -75,5 +93,6 @@ describe("CloseButton behaviour", () => {
         .click(HtmlLocator.role("button", { name: "Close" }))
         .expect(HtmlLocator.role("status")).toHaveText("2")
         .expect(HtmlLocator.role("button", { name: "Disabled" })).toBeDisabled()
+        .expect(HtmlLocator.role("button", { name: "Looks off" })).toBeDisabled(false)
     }))
 })

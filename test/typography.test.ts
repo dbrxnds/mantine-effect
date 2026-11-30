@@ -15,28 +15,31 @@ import {
   TableTfoot as MTableTfoot,
   TableTh as MTableTh,
   TableThead as MTableThead,
+  TableScrollContainer as MTableScrollContainer,
   TableTr as MTableTr,
   Text as MText,
   Title as MTitle,
   Typography as MTypography,
   VisuallyHidden as MVisuallyHidden
 } from "@mantine/core"
-import { View } from "@effect/ui"
+import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
-import type { ReactElement } from "react"
+import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing"
+import { TestHost } from "@effect/ui/testing"
+import { describe, it } from "@effect/vitest"
+import { Effect, Schema } from "effect"
 import { Anchor } from "../src/components/Anchor.ts"
 import { BackgroundImage } from "../src/components/BackgroundImage.ts"
 import { Blockquote } from "../src/components/Blockquote.ts"
 import { Code } from "../src/components/Code.ts"
-import { Image } from "../src/components/Image.ts"
+import { Image, ImageFrameMessage } from "../src/components/Image.ts"
 import { Kbd } from "../src/components/Kbd.ts"
 import { List, ListItem } from "../src/components/List.ts"
 import { Mark } from "../src/components/Mark.ts"
 import {
   Table,
   TableCaption,
+  TableScrollContainer,
   TableTbody,
   TableTd,
   TableTfoot,
@@ -48,84 +51,7 @@ import { Text } from "../src/components/Text.ts"
 import { Title } from "../src/components/Title.ts"
 import { Typography } from "../src/components/Typography.ts"
 import { VisuallyHidden } from "../src/components/VisuallyHidden.ts"
-import { m, type NormalNode, normalizeEffect, normalizeMantine, renderEffect, renderMantine } from "./parity.ts"
-
-// ---------------------------------------------------------------------------
-// Parity with Mantine's generated styles inlined.
-//
-// Mantine writes some variables (SimpleGrid, Grid, GridCol) into a generated
-// `<style>` element for a random `__m__-*` class, and Flex always adds such a
-// class. The port writes those variables inline. This folds each `<style>`
-// rule into the style map of the element with its class, drops the class, and
-// drops `class=""` (Mantine's Box writes it when there's no class) and the
-// preload `<link>` React 19 adds for each `<img>`. Media
-// queries would mean a responsive value, which the port doesn't take.
-
-type Tree = ReadonlyArray<NormalNode | string>
-
-const inlineGenerated = (tree: Tree, ignore: ReadonlyArray<string>): Tree => {
-  const rules = new Map<string, Record<string, string>>()
-  const collect = (nodes: Tree) => {
-    for (const node of nodes) {
-      if (typeof node === "string") continue
-      if (node.tag === "style" && node.attrs["data-mantine-styles"] === "inline") {
-        const css = node.children.join("")
-        if (css.includes("@")) throw new Error(`unexpected responsive styles: ${css}`)
-        for (const [, selector, body] of css.matchAll(/\.([^{]+)\{([^}]*)\}/g)) {
-          const decls: Record<string, string> = {}
-          for (const decl of body!.split(";")) {
-            const index = decl.indexOf(":")
-            if (index > 0) decls[decl.slice(0, index).trim()] = decl.slice(index + 1).trim()
-          }
-          rules.set(selector!, decls)
-        }
-      } else collect(node.children)
-    }
-  }
-  collect(tree)
-  const visit = (nodes: Tree): Tree =>
-    nodes.flatMap((node): Array<NormalNode | string> => {
-      if (typeof node === "string") return [node]
-      if (node.tag === "style" && node.attrs["data-mantine-styles"] === "inline") return []
-      // React 19's server renderer hoists a preload <link> for every <img>.
-      if (node.tag === "link" && node.attrs.rel === "preload") return []
-      const attrs: Record<string, unknown> = { ...node.attrs }
-      for (const name of ignore) delete attrs[name]
-      const classes = (attrs.class as Array<string> | undefined) ?? []
-      let style = attrs.style as Record<string, string> | undefined
-      for (const name of classes) {
-        const rule = rules.get(name)
-        if (rule) style = { ...rule, ...style }
-      }
-      const kept = classes.filter((name) => !name.startsWith("__m__-"))
-      if (kept.length > 0) attrs.class = kept
-      else delete attrs.class
-      if (style && Object.keys(style).length > 0) attrs.style = style
-      return [{ tag: node.tag, attrs, children: visit(node.children) }]
-    })
-  return visit(tree)
-}
-
-const expectParity = (
-  port: (h: Html.H<never>) => View.Input<never, never>,
-  mantine: ReactElement,
-  options: {
-    /** Attributes Mantine leaks onto the DOM (a quirk the port doesn't copy). */
-    readonly ignoreMantineAttrs?: ReadonlyArray<string> | undefined
-  } = {}
-): Effect.Effect<void> =>
-  Effect.map(renderEffect(port), (portHtml) => {
-    const mantineHtml = renderMantine(mantine)
-    try {
-      assert.deepStrictEqual(
-        inlineGenerated(normalizeEffect(portHtml), []),
-        inlineGenerated(normalizeMantine(mantineHtml), options.ignoreMantineAttrs ?? [])
-      )
-    } catch (error) {
-      ;(error as Error).message += `\n\nport:    ${portHtml}\nmantine: ${mantineHtml}`
-      throw error
-    }
-  })
+import { expectParity, m } from "./parity.ts"
 
 type Cases = ReadonlyArray<readonly [string, Record<string, unknown>]>
 
@@ -134,7 +60,7 @@ const simple = (
   port: (h: any, props: any) => any,
   mantine: unknown,
   cases: Cases,
-  ignoreMantineAttrs?: ReadonlyArray<string>
+  mantineQuirks?: ReadonlyArray<string>
 ) =>
   describe(`${name} parity`, () => {
     for (const [title, props] of cases) {
@@ -142,7 +68,7 @@ const simple = (
         expectParity(
           (h) => port(h, props).children("a", h.b("b")),
           m(mantine, props, "a", m("b", null, "b")),
-          { ignoreMantineAttrs }
+          { mantineQuirks }
         ))
     }
   })
@@ -155,7 +81,8 @@ simple("Title", Title, MTitle, [
   ["number size", { size: 40 }],
   ["css size", { size: "2.5rem", order: 6 }],
   ["lineClamp textWrap", { lineClamp: 2, textWrap: "balance" }],
-  ["style props + variant", { c: "blue.5", ta: "center", variant: "v", className: "t" }]
+  ["style props + variant", { c: "blue.5", ta: "center", variant: "v", className: "t" }],
+  ["responsive style props", { fz: { base: "md", lg: 40 }, ta: { sm: "center" } }]
 ])
 
 simple("Text", Text, MText, [
@@ -172,11 +99,11 @@ simple("Text", Text, MText, [
   ["gradient", { variant: "gradient", gradient: { from: "red", to: "blue.3", deg: 45 } }],
   ["default gradient", { variant: "gradient" }],
   ["style props", { c: "dimmed", fw: 700, fz: "lg", tt: "uppercase", mod: { x: "y" } }],
-  ["styles api", { classNames: { root: "r" }, styles: { root: { color: "red" } }, unstyled: true }]
+  ["styles api", { classNames: { root: "r" }, styles: { root: { color: "red" } }, unstyled: true }],
+  ["textWrap", { textWrap: "pretty" }],
+  ["responsive style props", { c: { base: "red", md: "blue.4" }, fw: { sm: 700 } }],
+  ["vars", { vars: () => ({ root: { "--text-fz": "1px" } }) }]
 ])
-
-// Mantine leaks the deprecated `color` prop as a DOM attribute; the port only writes --text-color.
-simple("Text color", Text, MText, [["theme color", { color: "red" }], ["css color", { color: "#123456" }]], ["color"])
 
 simple("Anchor", Anchor, MAnchor, [
   ["default", { href: "/docs" }],
@@ -209,10 +136,11 @@ simple("Mark", Mark, MMark, [
 simple("Blockquote", Blockquote, MBlockquote, [
   ["default", {}],
   ["iconSize", { iconSize: 30, mt: "xl" }],
-  ["css iconSize", { iconSize: "2rem" }]
+  ["css iconSize", { iconSize: "2rem" }],
+  ["textWrap", { textWrap: "balance" }]
 ])
 
-// Mantine leaks `color` and `radius` onto the <blockquote> as DOM attributes.
+// Mantine leaks `color` and `radius` onto the <blockquote> as DOM attributes (item 4).
 simple("Blockquote color radius", Blockquote, MBlockquote, [
   ["theme color", { color: "red" }],
   ["shade", { color: "grape.3", radius: "xl" }],
@@ -374,15 +302,95 @@ describe("Table parity", () => {
   })
 })
 
-describe("Image onError", () => {
-  // View.makeHelper is runtime-only (internal in the typings); a builder is all this needs.
-  const h = (View as unknown as { makeHelper: (props: {}, vocabulary: unknown) => Html.H<string> }).makeHelper({}, Html)
-  it("sends the message on a load error", () => {
-    const img = View.build(Image(h, { src: "/a.png", onError: "FailedImage" }), [])
-    assert.isDefined(img.handlers["error"])
+
+describe("Table children and data parity", () => {
+  // With children, Mantine ignores `data`.
+  it.effect("children win over data", () => {
+    const data = { head: ["A"], body: [["1"]] }
+    return expectParity(
+      (h) => Table(h, { data }).children(TableTbody(h).children(TableTr(h).children(TableTd(h).children("own")))),
+      m(MTable, { data }, m(MTableTbody, null, m(MTableTr, null, m(MTableTd, null, "own"))))
+    )
   })
-  it("listens to nothing without onError", () => {
-    const img = View.build(Image(h, { src: "/a.png" }), [])
-    assert.isUndefined(img.handlers["error"])
+})
+
+describe("Table.ScrollContainer parity", () => {
+  const table = (h: Html.H<never>) => Table(h).children(TableTbody(h).children(TableTr(h).children(TableTd(h).children("a"))))
+  const mTable = m(MTable, null, m(MTableTbody, null, m(MTableTr, null, m(MTableTd, null, "a"))))
+  const cases: Cases = [
+    ["native", { type: "native", minWidth: 500 }],
+    ["native with max height and box props", { type: "native", minWidth: "30rem", maxHeight: 300, mt: "md", className: "c", mod: "m" }],
+    ["native styles api", { type: "native", minWidth: 400, classNames: { scrollContainer: "s", scrollContainerInner: "i" }, styles: { scrollContainerInner: { color: "red" } } }],
+    ["scrollarea", { minWidth: 500 }],
+    ["scrollarea with max height", { minWidth: 500, maxHeight: 200 }],
+    ["scrollarea props and box props", { minWidth: 500, scrollAreaProps: { type: "always", scrollbarSize: 6, offsetScrollbars: false }, p: "xs", className: "c" }]
+  ]
+  for (const [title, props] of cases) {
+    it.effect(title, () =>
+      expectParity((h) => TableScrollContainer(h, { ...(props as any), children: table(h) }), m(MTableScrollContainer, props, mTable)))
+  }
+})
+
+const HarnessMessage = UiSchema.TaggedEnum({
+  FailedImage: {},
+  ClickedNext: {}
+})
+
+const Harness = Html.component({
+  name: "ImageHarness",
+  model: Schema.Struct({ src: Schema.String, errors: Schema.Number }),
+  message: HarnessMessage
+}).make({
+  init: () => ({ src: "/a.png", errors: 0 }),
+  update: {
+    FailedImage: ($) => $.evolve({ errors: (n) => n + 1 }),
+    ClickedNext: ($) => $.evolve({ src: "/b.png" })
+  },
+  view: (h, model) =>
+    h.div.children(
+      h.output.children(String(model.errors)),
+      h.button.attr("type", "button").on("click", HarnessMessage.ClickedNext()).children("Next"),
+      Image(h, { src: model.src, fallbackSrc: "/fallback.png", alt: "Photo", radius: "md", onError: HarnessMessage.FailedImage() })
+    )
+})
+
+const photo = HtmlLocator.role("img", { name: "Photo" })
+const errors = HtmlLocator.role("status")
+
+it.layer(TestHost.layer(), { buildPerTest: true })("Image fallback behaviour", (it) => {
+  it.effect("swaps in the fallback once src fails, and tells the caller", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(Harness, {})
+      yield* play.expect(photo).toHaveAttribute("src", "/a.png")
+      yield* play.expect(photo).toHaveAttribute("data-fallback", false)
+      yield* play.fire(photo, "error")
+      yield* play.expect(photo).toHaveAttribute("src", "/fallback.png")
+      yield* play.expect(photo).toHaveAttribute("data-fallback", "true")
+      yield* play.expect(errors).toHaveText("1")
+    }))
+
+  it.effect("a failing fallback still tells the caller", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(Harness, {})
+      yield* play.fire(photo, "error")
+      yield* play.fire(photo, "error")
+      yield* play.expect(photo).toHaveAttribute("src", "/fallback.png")
+      yield* play.expect(errors).toHaveText("2")
+    }))
+
+  it.effect("a new src resets the error, as Mantine's effect on src", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(Harness, {})
+      yield* play.fire(photo, "error")
+      yield* play.click(HtmlLocator.role("button", { name: "Next" }))
+      yield* play.expect(photo).toHaveAttribute("src", "/b.png")
+      yield* play.expect(photo).toHaveAttribute("data-fallback", false)
+    }))
+})
+
+describe("ImageFrame messages", () => {
+  it("are past-tense facts", () => {
+    ImageFrameMessage.FailedLoadingImage({ src: "/a.png" })
+    ImageFrameMessage.FailedLoadingFallback()
   })
 })

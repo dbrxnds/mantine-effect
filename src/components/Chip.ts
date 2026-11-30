@@ -20,12 +20,16 @@
  *     ]
  *   })
  *
- * Declared divergences: Mantine's `ChipGroup` renders nothing and reaches its
- * chips through React context; here it returns its children, built by
- * `children: (group) => …` with `group.item(value)` giving each chip its
- * `value`, `checked`, `onChange` and input `type` (`multiple: true` takes and
- * sends a list). No uncontrolled `defaultChecked`, `rootRef` or
- * `wrapperProps`.
+ * Declared divergences:
+ * - State ownership: the caller owns `checked` (and a group's `value`);
+ *   `defaultChecked`/`defaultValue`, `ref` and `rootRef` aren't ported.
+ * - Composition: `ChipGroup` (which, as Mantine's, draws no element of its
+ *   own) reaches its chips through `children: (group) => …` instead of
+ *   React context: `group.item(value)` gives each chip its `value`,
+ *   `checked`, `onChange` and input `type` (`multiple: true` takes and sends
+ *   a list).
+ * - Mantine's bug: Chip leaks `color` and `radius` onto the `<input>` as
+ *   attributes; the port only writes their CSS variables.
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -85,12 +89,15 @@ export interface ChipOptions<Msg> extends ChipVarsProps, BoxProps, StylesApiProp
   readonly value?: string | undefined
   readonly checked?: boolean | undefined
   readonly disabled?: boolean | undefined
+  readonly readOnly?: boolean | undefined
+  /** Attributes on the root (Mantine's `wrapperProps`). */
+  readonly wrapperProps?: Readonly<Record<string, string | undefined>> | undefined
   /** `checkbox` (default) or `radio`. */
   readonly type?: "checkbox" | "radio" | undefined
   /** Shown while checked; `null` or `false` shows nothing. Defaults to the check mark. */
   readonly icon?: View.Input<Msg> | undefined
   /** Maps the new checked state to the caller's message. */
-  readonly onChange?: ((checked: boolean) => Msg | undefined) | undefined
+  readonly onChange?: ((checked: boolean) => NoInfer<Msg> | undefined) | undefined
 }
 
 /** Mantine's `Chip`. Returns the label's text `span`. */
@@ -104,11 +111,12 @@ export const Chip = <Msg>(h: Html.H<Msg>, options: ChipOptions<Msg> = {}) => {
   })
   const id = inlineInputId(h, "Chip", props)
   const checked = props.checked === true
-  const input = applyBox(bindCheck(h.input, props.checked, props.onChange, props.disabled === true), getStyles("input"), {
+  const input = applyBox(bindCheck(h.input, props.checked, props.onChange, props), getStyles("input"), {
     attrs: {
       type: props.type,
       id,
       disabled: props.disabled ? "" : undefined,
+      readonly: props.readOnly ? "" : undefined,
       value: props.value,
       name: props.name
     }
@@ -121,7 +129,8 @@ export const Chip = <Msg>(h: Html.H<Msg>, options: ChipOptions<Msg> = {}) => {
       size: props.size,
       theme: props.theme,
       box: props,
-      mod: props.mod
+      mod: props.mod,
+      attrs: props.wrapperProps
     }).children(
       input,
       applyBox(h.label, getStyles("label", { variant: props.variant || "filled" }), {
@@ -148,7 +157,7 @@ export interface ChipGroupItem<Msg> {
   readonly value: string
   readonly checked: boolean
   readonly type: "checkbox" | "radio"
-  readonly onChange: (checked: boolean) => Msg | undefined
+  readonly onChange: (checked: boolean) => NoInfer<Msg> | undefined
 }
 
 export interface ChipGroupState<Msg> {
@@ -163,14 +172,14 @@ export type ChipGroupOptions<Msg> =
     readonly multiple?: false | undefined
     readonly value?: string | null | undefined
     /** Maps the picked value to the caller's message. */
-    readonly onChange?: ((value: string) => Msg | undefined) | undefined
+    readonly onChange?: ((value: string) => NoInfer<Msg> | undefined) | undefined
     readonly children?: ((group: ChipGroupState<Msg>) => View.Input<Msg>) | undefined
   }
   | {
     readonly multiple: true
     readonly value?: ReadonlyArray<string> | undefined
     /** Maps the new list of picked values to the caller's message. */
-    readonly onChange?: ((value: ReadonlyArray<string>) => Msg | undefined) | undefined
+    readonly onChange?: ((value: ReadonlyArray<string>) => NoInfer<Msg> | undefined) | undefined
     readonly children?: ((group: ChipGroupState<Msg>) => View.Input<Msg>) | undefined
   }
 

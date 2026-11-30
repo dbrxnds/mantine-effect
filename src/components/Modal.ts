@@ -29,11 +29,13 @@
  *     )
  *   ] })
  *
- * Declared divergences: see `ModalBase.ts` (top layer instead of a portal,
- * no transitions, `<div role="dialog">` content, kit ARIA/ids). Also:
- * `Modal.Stack`/`stackId` isn't ported, `transitionProps`/`withinPortal`/
- * `portalProps`/`scrollAreaComponent`/`removeScrollProps` don't exist, and
- * `Modal`/`ModalRoot` return the kit's component node, not a builder.
+ * `ModalStack(h, { children: [Modal(h, { stackId: "first", … }), …] })` is
+ * Mantine's `Modal.Stack`.
+ *
+ * Declared divergences: see `ModalBase.ts` (composition of the parts and
+ * stacks, top layer instead of a portal, `<div role="dialog">` content, kit
+ * ARIA/ids). `Modal`/`ModalRoot` return the kit's component node, not a
+ * builder (the body is the `children` option).
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -48,6 +50,7 @@ import {
 import type { MantineTheme } from "../core/theme.ts"
 import { getRadius, getSize, type MantineRadius, type MantineSize, rem } from "../core/units.ts"
 import type { CloseButtonOptions } from "./CloseButton.ts"
+import type { TransitionOverride } from "./Popover.ts"
 import {
   isPresent,
   modalBase,
@@ -61,12 +64,15 @@ import {
   type ModalBaseSelector,
   modalBaseTitle,
   type ModalOverlayOptions,
-  type ModalPartOptions
+  type ModalPartOptions,
+  modalScrollArea,
+  ModalStack
 } from "./ModalBase.ts"
 
 export type ModalSelector = ModalBaseSelector
 
 export type { ModalOverlayOptions, ModalPartOptions }
+export { ModalStack }
 
 /** The context `ModalRoot` hands its `children` function, for the compound parts. */
 export type ModalContext<Msg> = ModalBaseContext<Msg>
@@ -88,7 +94,7 @@ export interface ModalOptions<Msg> extends Omit<ModalRootOptions<Msg>, "children
   readonly title?: View.Input<Msg> | undefined
   /** `true` by default. */
   readonly withOverlay?: boolean | undefined
-  readonly overlayProps?: (ModalPartOptions & ModalOverlayOptions) | undefined
+  readonly overlayProps?: (ModalPartOptions & ModalOverlayOptions & { readonly transitionProps?: TransitionOverride<NoInfer<Msg>> | undefined }) | undefined
   /** `true` by default. */
   readonly withCloseButton?: boolean | undefined
   readonly closeButtonProps?: Omit<CloseButtonOptions<Msg>, "onPress"> | undefined
@@ -104,6 +110,7 @@ const defaultProps: Partial<ModalRootOptions<unknown>> = {
   closeOnEscape: true,
   keepMounted: false,
   zIndex: 200,
+  transitionProps: { duration: 200, transition: "fade-down" },
   yOffset: "5dvh"
 }
 
@@ -133,6 +140,8 @@ export const ModalRoot = <Msg>(h: Html.H<Msg>, options: ModalRootOptions<Msg>) =
     size: props.size,
     contentMod: { "full-screen": props.fullScreen, "modal-content": true },
     contentRadius: props.radius,
+    scrollStyle: { maxHeight: props.fullScreen ? "100dvh" : `calc(100dvh - (${rem(props.yOffset)} * 2))` },
+    transition: "pop",
     getStyles: (selector, opts = {}) =>
       selector === "root" ? getStyles(selector) : getStyles(selector, { className: opts.className, style: opts.style }),
     children: (ctx) => props.children?.(ctx) ?? null
@@ -176,17 +185,22 @@ export const Modal = <Msg>(h: Html.H<Msg>, options: ModalOptions<Msg>) => {
   const withCloseButton = options.withCloseButton !== false
   const hasHeader = isPresent(options.title) || withCloseButton
   const { title, overlayProps, closeButtonProps, children, ...rootOptions } = options
+  const { transitionProps: overlayTransitionProps, ...overlayOptions } = overlayProps ?? {}
   return ModalRoot(h, {
     ...rootOptions,
+    ...(overlayTransitionProps === undefined ? {} : { overlayTransitionProps }),
+    ...(withOverlay ? {} : { overlayVisible: false }),
     children: (modal) => [
-      withOverlay && ModalOverlay(modal, overlayProps),
+      withOverlay && ModalOverlay(modal, overlayOptions),
       ModalContent(modal, { radius: options.radius }).children(
-        hasHeader &&
+        modalScrollArea(modal, [
+          hasHeader &&
           ModalHeader(modal).children(
             isPresent(title) && ModalTitle(modal).children(title),
             withCloseButton && ModalCloseButton(modal, closeButtonProps)
           ),
-        ModalBody(modal).children(children)
+          ModalBody(modal).children(children)
+        ])
       )
     ]
   })

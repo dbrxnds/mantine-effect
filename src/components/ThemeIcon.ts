@@ -7,7 +7,8 @@
  *
  *   ThemeIcon(h, { variant: "light", color: "teal", size: "lg" }).children(icon)
  *
- * Declared divergences: none.
+ * Declared divergences: Mantine's bug (rule 6): Mantine passes `color`,
+ * `radius` and `gradient` through to the `<div>` as attributes; not copied.
  */
 import type { Html } from "@effect/ui/html"
 import { ThemeIconClasses } from "../core/classes.ts"

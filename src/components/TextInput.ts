@@ -13,16 +13,18 @@
  * `Input.ts`.
  */
 import type { Html } from "@effect/ui/html"
-import { useProps } from "../core/styles.ts"
-import { bindField, type InputBaseOptions, renderInputBase, textFieldAttrs } from "./Input.ts"
+import { bindField, type InputBaseOptions, renderInputBase, textFieldAttrs, useInputProps } from "./Input.ts"
 
 export type { InputBaseSelector as TextInputSelector } from "./Input.ts"
 
-export interface TextInputOptions<Msg> extends Omit<InputBaseOptions<Msg>, "component"> {}
+export interface TextInputOptions<Msg> extends Omit<InputBaseOptions<Msg>, "component" | "children"> {}
 
 export const TextInput = <Msg>(h: Html.H<Msg>, options: TextInputOptions<Msg> = {}) => {
-  const base = useProps("InputBase", { withAria: true, size: "sm" } as Partial<TextInputOptions<Msg>>, options)
-  const props = useProps("TextInput", null, base)
+  const props = useInputProps(
+    "InputBase",
+    { withAria: true, size: "sm" } as Partial<TextInputOptions<Msg>>,
+    useInputProps("TextInput", null, options)
+  )
   return renderInputBase(h, bindField(h.input, props), props, {
     staticSelector: "TextInput",
     fieldAttrs: textFieldAttrs(props)

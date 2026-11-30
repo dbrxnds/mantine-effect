@@ -13,8 +13,8 @@
  *   const list = { icon: CheckIcon(h), center: true, spacing: "xs" }
  *   List(h, list).children(ListItem(h, { list }).children("One"), ListItem(h, { list }).children("Two"))
  *
- * Declared divergences: the list's settings reach an item only through its
- * `list` option.
+ * Declared divergences: Composition (item 2): the list's settings reach an
+ * item through its `list` option, as React context can't.
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

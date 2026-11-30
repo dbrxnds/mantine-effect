@@ -3,14 +3,19 @@
  *
  * Upstream: `@mantine/core/components/NavLink`. Same DOM
  * (`a.root > [section] body(label description) [section]`, then for nested
- * links `Collapse > div.children`), classes, data attributes and CSS
+ * links `Collapse > div.children`), classes, data attributes, ARIA and CSS
  * variables, so Mantine's CSS styles it unchanged. The root is an `<a>`
- * (Mantine's `component="a"`), with `href` when given.
+ * (Mantine's `component="a"`), with `href` and the other `attrs` given;
+ * `component` and `renderRoot` make it another element or a builder (a
+ * router link), as UnstyledButton's.
  *
- * A NavLink with `children` is a parent: the caller owns `opened`, and a click
- * (or Space) sends `onChange(!opened)`, as Mantine's `useUncontrolled` with
- * `opened`/`onChange`. The nested links sit in the Collapse port (the kit
- * Collapsible), so the height animates. A leaf sends `onClick`.
+ * A NavLink with `children` is a parent: the caller owns `opened`, and a
+ * click (or Space) sends `onClick` and then `onChange(!opened)`, as Mantine's
+ * `handleClick` and `useUncontrolled`. A leaf sends `onClick`. One DOM event
+ * sending two messages goes through `NavLinkTrigger`, a small headless
+ * component around a parent's root, whose events map to the two messages.
+ * The nested links sit in the Collapse port, so the height animates as
+ * Mantine's (see Collapse.ts).
  *
  *   NavLink(h, {
  *     label: "Settings",
@@ -24,22 +29,18 @@
  *   })
  *
  * Without `children` it returns the root `<a>` builder; with them, the root
- * and the Collapse, as Mantine's fragment. `label`, `description` and the
- * sections are options (Mantine's `ReactNode` props).
+ * and the Collapse, as Mantine's fragment. A parent's trigger and Collapse
+ * are child components, so two parents under one component need distinct
+ * keys: `key`, or a string `label`.
  *
  * Declared divergences:
- * - The nested links' container is the Collapse port: see `Collapse.ts` for
- *   what the kit Collapsible adds (`id`, `data-open`/`data-closed`, `hidden`,
- *   `--collapsible-panel-*`, and while open `height`/`overflow`/`transition`).
- *   Each parent NavLink's Collapsible is a child component, so two parents
- *   under one component need distinct keys: `key`, or a string `label`.
- * - A parent's click sends only `onChange`, not `onClick` too.
- * - A disabled NavLink has no handlers (Mantine still runs them; its CSS
- *   turns pointer events off).
- * - Mantine leaks `color` onto the DOM as an attribute; the port doesn't.
+ * - Mantine leaks `color` onto the root as an attribute; the port doesn't (rule 4).
+ * - `ref` isn't ported (rule 1).
+ * - The Collapse's `keepMountedMode: "activity"`: see Collapse.ts.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { UiSchema, type View } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
 import { NavLinkClasses, UnstyledButtonClasses } from "../core/classes.ts"
 import {
   applyBox,
@@ -51,8 +52,10 @@ import {
   useProps
 } from "../core/styles.ts"
 import type { MantineTheme } from "../core/theme.ts"
-import { getSpacing, type MantineSpacing, rem } from "../core/units.ts"
+import { getSpacing, type MantineSpacing } from "../core/units.ts"
+import { AccordionChevron } from "./Accordion.ts"
 import { Collapse } from "./Collapse.ts"
+import { type PolymorphicProps, renderRootWith, unstyledButtonRoot } from "./UnstyledButton.ts"
 
 export type NavLinkVariant = "filled" | "light" | "subtle" | (string & {})
 
@@ -66,7 +69,9 @@ export type NavLinkSelector =
   | "collapse"
   | "children"
 
-export interface NavLinkOptions<Msg> extends BoxProps, StylesApiProps<NavLinkSelector>, ThemeProps {
+export interface NavLinkOptions<Msg>
+  extends BoxProps, StylesApiProps<NavLinkSelector>, ThemeProps, PolymorphicProps<Msg>
+{
   readonly label?: View.Input<Msg> | undefined
   readonly description?: View.Input<Msg> | undefined
   readonly leftSection?: View.Input<Msg> | undefined
@@ -84,6 +89,9 @@ export interface NavLinkOptions<Msg> extends BoxProps, StylesApiProps<NavLinkSel
   readonly childrenOffset?: MantineSpacing | undefined
   readonly disabled?: boolean | undefined
   readonly href?: string | undefined
+  /** More attributes on the root `<a>` (`target`, `rel`, `aria-*`…), as Mantine's `...others`. */
+  readonly attrs?: Readonly<Record<string, string | undefined>> | undefined
+  readonly id?: string | undefined
   /**
    * Nested links: makes this NavLink a parent. A list may hold what NavLink
    * returns for a nested parent (its root and Collapse), unspread.
@@ -92,10 +100,12 @@ export interface NavLinkOptions<Msg> extends BoxProps, StylesApiProps<NavLinkSel
   /** Whether the nested links show. The caller owns it. */
   readonly opened?: boolean | undefined
   /** Maps the requested `opened` to the caller's message. */
-  readonly onChange?: ((opened: boolean) => Msg | undefined) | undefined
-  /** Sent by a click on a leaf. */
+  readonly onChange?: ((opened: boolean) => NoInfer<Msg> | undefined) | undefined
+  /** Sent by a click, on a parent before `onChange`. */
   readonly onClick?: NoInfer<Msg> | undefined
-  /** Names the nested links' Collapse among its parent's (defaults to a string `label`). */
+  /** Keeps the closed nested links in the page (the Collapse's). Default `true`. */
+  readonly keepMounted?: boolean | undefined
+  /** Names the parent's trigger and Collapse among its parent's (defaults to a string `label`). */
   readonly key?: string | undefined
 }
 
@@ -122,26 +132,50 @@ export const navLinkVars = (
   }
 }
 
+export const NavLinkTriggerMessage = UiSchema.TaggedEnum({ ClickedRoot: {}, PressedSpace: {} })
+
+export const NavLinkTriggerEvents = UiSchema.TaggedEnum({
+  Clicked: {},
+  Toggled: { opened: Schema.Boolean }
+})
+
+/**
+ * A parent NavLink's root: a click is Mantine's `onClick` and then the
+ * toggle; Space only toggles.
+ */
+export const NavLinkTrigger = Html.component({
+  name: "NavLinkTrigger",
+  props: Schema.Struct({ opened: Schema.Boolean }),
+  model: Schema.Struct({}),
+  message: NavLinkTriggerMessage,
+  events: NavLinkTriggerEvents,
+  restore: false
+}).make({
+  init: () => ({}),
+  update: ($, message) =>
+    NavLinkTriggerMessage.match(message, {
+      ClickedRoot: () =>
+        $.emit(NavLinkTriggerEvents.Clicked()).emit(NavLinkTriggerEvents.Toggled({ opened: !$.props.opened })),
+      PressedSpace: () => $.emit(NavLinkTriggerEvents.Toggled({ opened: !$.props.opened }))
+    }),
+  parts: (p) => ({
+    root: p.part((b) =>
+      b.on("click", NavLinkTriggerMessage.ClickedRoot(), { preventDefault: "always" })
+        .on(
+          "keydown",
+          (payload) =>
+            (payload as Html.KeyPayload).code === "Space" ? NavLinkTriggerMessage.PressedSpace() : undefined,
+          { preventDefault: true }
+        )
+    )
+  })
+})
+
 // A nested parent NavLink is an array (root, Collapse): children take one level of arrays only.
 const flatten = <Msg>(input: unknown): Array<View.Input<Msg>> =>
   Array.isArray(input) ? input.flatMap((item) => flatten<Msg>(item)) : [input as View.Input<Msg>]
 
-const present = (input: unknown): boolean => input !== undefined && input !== null && input !== false
-
-/** Mantine's `AccordionChevron`, which NavLink uses as its chevron. */
-const Chevron = <Msg>(h: Html.H<Msg>, styles: { readonly className: string; readonly style: Readonly<Record<string, string>> }) =>
-  h.svg
-    .attrs({ viewBox: "0 0 15 15", fill: "none", xmlns: "http://www.w3.org/2000/svg" })
-    .class(...(styles.className ? [styles.className] : []))
-    .style({ ...styles.style, width: rem(16), height: rem(16), display: "block" } as Html.Style)
-    .children(
-      h.path.attrs({
-        d: "M3.13523 6.15803C3.3241 5.95657 3.64052 5.94637 3.84197 6.13523L7.5 9.56464L11.158 6.13523C11.3595 5.94637 11.6759 5.95657 11.8648 6.15803C12.0536 6.35949 12.0434 6.67591 11.842 6.86477L7.84197 10.6148C7.64964 10.7951 7.35036 10.7951 7.15803 10.6148L3.15803 6.86477C2.95657 6.67591 2.94637 6.35949 3.13523 6.15803Z",
-        fill: "currentColor",
-        "fill-rule": "evenodd",
-        "clip-rule": "evenodd"
-      })
-    )
+const present = (input: unknown): boolean => input !== undefined && input !== null && input !== false && input !== ""
 
 export const NavLink = <Msg>(h: Html.H<Msg>, options: NavLinkOptions<Msg> = {}) => {
   const props = useProps("NavLink", null, options)
@@ -154,6 +188,8 @@ export const NavLink = <Msg>(h: Html.H<Msg>, options: NavLinkOptions<Msg> = {}) 
   })
   const withChildren = present(props.children) && !(Array.isArray(props.children) && props.children.length === 0)
   const opened = props.opened === true
+  const key = props.key ?? (typeof props.label === "string" ? props.label : undefined)
+  const collapseId = h.id("mantine-NavLink-collapse", key)
   const rootStyles = getStyles("root")
   // NavLink renders UnstyledButton (component "a") with its root class.
   const unstyled = createStyles<"root", ThemeProps & StylesApiProps<"root"> & BoxProps>({
@@ -162,13 +198,23 @@ export const NavLink = <Msg>(h: Html.H<Msg>, options: NavLinkOptions<Msg> = {}) 
     props: { theme, unstyled: props.unstyled, className: rootStyles.className }
   })("root", { focusable: true })
 
-  let root = applyBox(h.a, { ...rootStyles, className: unstyled.className }, {
+  const chevron = getStyles("chevron")
+  const root = applyBox(unstyledButtonRoot(h, { component: props.component ?? "a" }), {
+    ...rootStyles,
+    className: unstyled.className
+  }, {
     variant: props.variant,
     mod: [{ disabled, active, expanded: opened }, props.mod],
     box: props,
-    theme
+    theme,
+    attrs: {
+      "aria-expanded": withChildren ? String(opened) : undefined,
+      "aria-controls": withChildren ? collapseId : undefined,
+      href: props.href,
+      id: props.id,
+      ...props.attrs
+    }
   })
-    .attr("href", props.href)
     .children(
       present(props.leftSection) &&
         styled(h.span, getStyles, "section", { mod: { position: "left" } }).children(props.leftSection),
@@ -180,31 +226,35 @@ export const NavLink = <Msg>(h: Html.H<Msg>, options: NavLinkOptions<Msg> = {}) 
         styled(h.span, getStyles, "section", {
           mod: { rotate: opened && !props.disableRightSectionRotation, position: "right" }
         }).children(
-          withChildren && props.rightSection === undefined ? Chevron(h, getStyles("chevron")) : props.rightSection
+          withChildren && props.rightSection === undefined
+            ? AccordionChevron(h, { style: chevron.style as Html.Style }).class(chevron.className).attrs(chevron.attributes)
+            : props.rightSection
         )
     )
 
-  if (disabled !== true) {
-    if (withChildren) {
-      const toggle = props.onChange?.(!opened)
-      root = root
-        .on("click", () => toggle, { preventDefault: "always" })
-        .on("keydown", ({ code }: Html.KeyPayload) => code === "Space" ? toggle : undefined, { preventDefault: true })
-    } else if (props.onClick !== undefined) {
-      root = root.on("click", props.onClick)
-    }
+  if (!withChildren) {
+    return renderRootWith(props.onClick === undefined ? root : root.on("click", props.onClick), props.renderRoot)
   }
-  if (!withChildren) return root
 
   const collapse = getStyles("collapse")
-  const key = props.key ?? (typeof props.label === "string" ? props.label : undefined)
   return [
-    root,
-    Collapse(h, {
-      in: opened,
+    NavLinkTrigger(h, {
       ...(key === undefined ? {} : { key }),
+      props: { opened },
+      onEmit: {
+        Clicked: () => props.onClick,
+        Toggled: ({ opened: next }) => props.onChange?.(next)
+      },
+      view: (trigger) => renderRootWith(trigger.root(root), props.renderRoot)
+    }),
+    Collapse(h, {
+      ...(key === undefined ? {} : { key }),
+      id: collapseId,
+      expanded: opened,
+      keepMounted: props.keepMounted,
       className: collapse.className,
       style: collapse.style as Html.Style,
+      attrs: collapse.attributes,
       theme,
       children: styled(h.div, getStyles, "children").children(...flatten<Msg>(props.children))
     })

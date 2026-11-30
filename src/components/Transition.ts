@@ -143,16 +143,23 @@ export const Transition = Html.component({
     reducedMotion: false
   }),
   update: ($, message) => {
-    // Mantine's handleStateChange: start the transition toward `mounted`.
-    const start = (step: typeof $ | ReturnType<typeof $.run>, mounted: boolean, run: number) => {
+    // Mantine's handleStateChange as a plan: the fields to set, the events
+    // to report and the Command to run, applied to whichever step starts
+    // it. (Typing a helper's step parameter as `ReturnType<typeof $.run>`
+    // would widen the component's requirements to `unknown`.)
+    const plan = (mounted: boolean, run: number) => {
       const duration = durationOf($.props, $.model, mounted)
-      if (duration === 0) {
-        return step.evolve({ status: mounted ? "entered" : "exited", duration, run })
-          .emit(mounted ? TransitionEvents.StartedEnter() : TransitionEvents.StartedExit())
-          .emit(mounted ? TransitionEvents.Entered() : TransitionEvents.Exited())
-      }
-      return step.evolve({ status: mounted ? "pre-entering" : "pre-exiting", duration, run })
-        .run(HtmlCommand.waitForPaint(() => TransitionMessage.PaintedFromState({ run, mounted })))
+      return duration === 0
+        ? {
+          status: mounted ? "entered" as const : "exited" as const,
+          duration,
+          run,
+          events: mounted
+            ? [TransitionEvents.StartedEnter(), TransitionEvents.Entered()]
+            : [TransitionEvents.StartedExit(), TransitionEvents.Exited()],
+          paint: false
+        }
+        : { status: mounted ? "pre-entering" as const : "pre-exiting" as const, duration, run, events: [], paint: true }
     }
     return TransitionMessage.match(message, {
       ChangedMounted: ({ mounted }) => {
@@ -164,11 +171,23 @@ export const Transition = Html.component({
         const run = $.model.run + 1
         const delay = mounted ? $.props.enterDelay : $.props.exitDelay
         const cleared = $.run(Command.interrupt(WaitForTransition)).run(Command.interrupt(WaitBeforeTransition))
-        return typeof delay === "number"
-          ? cleared.evolve({ run }).run(WaitBeforeTransition.make({ run, mounted, delay }))
-          : start(cleared, mounted, run)
+        if (typeof delay === "number") {
+          return cleared.evolve({ run }).run(WaitBeforeTransition.make({ run, mounted, delay }))
+        }
+        const next = plan(mounted, run)
+        const step = cleared.evolve({ status: next.status, duration: next.duration, run }).emit(...next.events)
+        return next.paint
+          ? step.run(HtmlCommand.waitForPaint(() => TransitionMessage.PaintedFromState({ run, mounted })))
+          : step
       },
-      CompletedDelay: ({ run, mounted }) => run === $.model.run ? start($, mounted, run) : $.model,
+      CompletedDelay: ({ run, mounted }) => {
+        if (run !== $.model.run) return $.model
+        const next = plan(mounted, run)
+        const step = $.evolve({ status: next.status, duration: next.duration, run }).emit(...next.events)
+        return next.paint
+          ? step.run(HtmlCommand.waitForPaint(() => TransitionMessage.PaintedFromState({ run, mounted })))
+          : step
+      },
       PaintedFromState: ({ run, mounted }) =>
         run !== $.model.run
           ? $.model

@@ -8,9 +8,11 @@
  *
  *   CloseButton(h, { "aria-label": "Close", onPress: Msg.ClickedClose() })
  *
- * Declared divergences: Mantine passes unknown props through to the DOM, so a
- * `color` given to CloseButton (Notification does) shows up as a `color`
- * attribute there; the port doesn't write it.
+ * Polymorphic as Button: `component` (tag or builder) and `renderRoot`.
+ *
+ * Declared divergences: Mantine's bug (rule 6): Mantine passes unknown props
+ * through to the DOM, so a `color` given to CloseButton (Notification does)
+ * leaks as a `color` attribute; not copied.
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -24,12 +26,20 @@ import {
   useProps
 } from "../core/styles.ts"
 import { getRadius, getSize, type MantineRadius, type MantineSize, rem } from "../core/units.ts"
-import { unstyledButtonStyles } from "./UnstyledButton.ts"
+import {
+  type AnyElement,
+  type PolymorphicProps,
+  renderRootWith,
+  unstyledButtonRoot,
+  unstyledButtonStyles
+} from "./UnstyledButton.ts"
 
 export type CloseButtonSelector = "root"
 export type CloseButtonVariant = "subtle" | "transparent" | (string & {})
 
-export interface CloseButtonOptions<Msg> extends BoxProps, StylesApiProps<CloseButtonSelector>, ThemeProps {
+export interface CloseButtonOptions<Msg>
+  extends BoxProps, StylesApiProps<CloseButtonSelector>, ThemeProps, PolymorphicProps<Msg>
+{
   /** `xs`…`xl`, a number of px or any CSS length. */
   readonly size?: MantineSize | (string & {}) | number | undefined
   readonly radius?: MantineRadius | undefined
@@ -37,6 +47,8 @@ export interface CloseButtonOptions<Msg> extends BoxProps, StylesApiProps<CloseB
   readonly iconSize?: number | string | undefined
   readonly variant?: CloseButtonVariant | undefined
   readonly disabled?: boolean | undefined
+  /** Mantine's `data-disabled`: looks disabled, stays focusable; clicks are cancelled and send nothing. */
+  readonly "data-disabled"?: boolean | undefined
   /** Replaces the default X icon. */
   readonly icon?: View.Input<Msg> | undefined
   readonly "aria-label"?: string | undefined
@@ -67,11 +79,11 @@ export const CloseIcon = <Msg>(h: Html.H<Msg>, options: { readonly size?: string
     )
 }
 
-export const closeButtonVars = (_: unknown, { size, radius, iconSize }: CloseButtonOptions<unknown>) => ({
+export const closeButtonVars = (_: unknown, { size, radius, iconSize }: CloseButtonOptions<any>) => ({
   root: {
     "--cb-size": getSize(size, "cb-size"),
     "--cb-radius": radius === undefined ? undefined : getRadius(radius),
-    "--cb-icon-size": iconSize === undefined ? undefined : rem(iconSize)
+    "--cb-icon-size": rem(iconSize)
   }
 })
 
@@ -84,20 +96,23 @@ export const CloseButton = <Msg>(h: Html.H<Msg>, options: CloseButtonOptions<Msg
     props,
     varsResolver: closeButtonVars
   })
-  const styles = unstyledButtonStyles(getStyles("root", { variant, active: !disabled }), {
+  const dataDisabled = props["data-disabled"] === true
+  const styles = unstyledButtonStyles(getStyles("root", { variant, active: !disabled && !dataDisabled }), {
     theme,
     unstyled: props.unstyled
   })
-  const root = applyBox(h.button, styles, {
+  const root = applyBox(unstyledButtonRoot(h, { component: props.component, disabled }), styles, {
     variant,
     size: props.size,
-    mod: [{ disabled }, props.mod],
+    mod: [{ disabled: disabled || dataDisabled }, props.mod],
     box: props,
     theme,
     attrs: { "aria-label": props["aria-label"], ...props.attrs }
-  })
-    .attr("type", "button")
-    .disabled(disabled === true)
-    .children(props.icon !== undefined && props.icon !== null && props.icon !== false ? props.icon : CloseIcon(h))
-  return !disabled && props.onPress !== undefined ? root.on("click", props.onPress) : root
+  }).children(props.icon !== undefined && props.icon !== null && props.icon !== false ? props.icon : CloseIcon(h))
+  const pressable: AnyElement<Msg> = dataDisabled
+    ? root.on("click", () => undefined, { preventDefault: "always" })
+    : !disabled && props.onPress !== undefined
+    ? root.on("click", props.onPress)
+    : root
+  return renderRootWith(pressable, props.renderRoot)
 }

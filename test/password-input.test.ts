@@ -16,23 +16,42 @@ describe("PasswordInput parity", () => {
     ["label value", { label: "Password", value: "secret", onChange: noop }],
     ["visible", { label: "Password", visible: true }],
     ["description error required", { label: "Password", description: "8+ chars", error: "Too short", required: true }],
+    ["success", { label: "Password", success: "Strong" }],
     ["boolean error", { error: true }],
     ["disabled lg radius", { disabled: true, size: "lg", radius: "xl", error: "E" }],
+    ["xs filled", { size: "xs", variant: "filled" }],
     ["left section", { leftSection: "@", leftSectionWidth: 30 }],
     ["right section replaces toggle", { rightSection: "R" }],
+    ["null right section keeps the toggle", { rightSection: null }],
+    ["right section props", { rightSectionWidth: 50, rightSectionPointerEvents: "none", rightSectionProps: { className: "rs" } }],
+    ["loading", { loading: true }],
     ["style props and classNames", {
       mt: "md",
       className: "outer",
-      classNames: { innerInput: "ii", input: "in", visibilityToggle: "vt", label: "lb" },
+      classNames: { innerInput: "ii", input: "in", visibilityToggle: "vt", label: "lb", root: "rt", wrapper: "wr" },
       label: "Password"
     }],
+    ["responsive style props", { mt: { base: 4, md: "lg" }, w: { base: 100, sm: 300 } }],
+    ["styles", { styles: { innerInput: { color: "red" }, visibilityToggle: { opacity: "0.5" } } }],
     ["filled placeholder autocomplete", { variant: "filled", placeholder: "Password", autoComplete: "new-password", name: "pw" }],
-    ["toggle props", { visibilityToggleButtonProps: { "aria-label": "Show password" } }]
+    ["toggle props", { visibilityToggleButtonProps: { "aria-label": "Show password", variant: "light" } }],
+    ["focusable toggle", { visibilityToggleFocusable: true }],
+    ["order", { label: "Password", description: "D", inputWrapperOrder: ["label", "input", "description"] }],
+    ["unstyled", { unstyled: true, label: "Password" }]
   ]
   for (const [name, props] of cases) {
     it.effect(name, () =>
       expectParity((h) => PasswordInput(h, { id: "p", ...props } as any), m(MPasswordInput, { id: "p", ...props })))
   }
+  it.effect("custom toggle icon", () =>
+    expectParity(
+      (h) => PasswordInput(h, { id: "p", visible: true, visibilityToggleIcon: (reveal) => h.span(reveal ? "hide" : "show") }),
+      m(MPasswordInput, {
+        id: "p",
+        visible: true,
+        visibilityToggleIcon: ({ reveal }: { reveal: boolean }) => m("span", null, reveal ? "hide" : "show")
+      })
+    ))
 })
 
 describe("PasswordInput behaviour", () => {
@@ -58,8 +77,7 @@ describe("PasswordInput behaviour", () => {
           value: model.password,
           onChange: (value) => LoginMessage.UpdatedPassword({ value }),
           visible: model.visible,
-          onVisibilityChange: (visible) => LoginMessage.ToggledPasswordVisibility({ visible }),
-          visibilityToggleButtonProps: { "aria-label": "Toggle password visibility" }
+          onVisibilityChange: (visible) => LoginMessage.ToggledPasswordVisibility({ visible })
         }),
         h.output.children(model.visible ? "shown" : "hidden")
       )
@@ -73,6 +91,7 @@ describe("PasswordInput behaviour", () => {
       s.type(field, "hunter2")
         .expect(field).toHaveValue("hunter2")
         .expect(field).toHaveAttribute("type", "password")
+        .expect(toggle).toHaveAttribute("tabindex", "-1")
         .click(toggle)
         .expect(Locator.tag("output")).toHaveText("shown")
         .expect(field).toHaveAttribute("type", "text")
@@ -88,5 +107,17 @@ describe("PasswordInput behaviour", () => {
       s.fire(toggle, "mousedown", { button: 0 })
       assert.isTrue(s.defaultPrevented)
       s.expect(Locator.tag("output")).toHaveText("shown")
+    }))
+
+  it.effect("Space and Enter toggle; other keys don't", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(Login, {})
+      s.keydown(toggle, " ")
+        .expect(Locator.tag("output")).toHaveText("shown")
+        .keydown(toggle, "Enter")
+        .expect(Locator.tag("output")).toHaveText("hidden")
+        .keydown(toggle, "a")
+        .expectIgnored()
+        .expect(Locator.tag("output")).toHaveText("hidden")
     }))
 })

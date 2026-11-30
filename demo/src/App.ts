@@ -90,7 +90,6 @@ const ShowcaseModel = Schema.Struct({
   faq: Schema.NullOr(Schema.String),
   modal: Schema.Boolean,
   menu: Schema.Boolean,
-  tooltip: Schema.Boolean,
   page: Schema.Number,
   step: Schema.Number,
   chips: Schema.Array(Schema.String),
@@ -118,8 +117,6 @@ const Msg = UiSchema.TaggedEnum({
   RequestedOpenMenu: {},
   RequestedCloseMenu: {},
   PickedMenuItem: { value: Schema.String },
-  RequestedOpenTooltip: {},
-  RequestedCloseTooltip: {},
   ChangedPage: { page: Schema.Number },
   ClickedStep: { step: Schema.Number },
   ClickedNextStep: {},
@@ -129,7 +126,7 @@ const Msg = UiSchema.TaggedEnum({
   ClickedToggleScheme: {}
 })
 
-const icon = (h: Html.H<any>, d: string) =>
+const icon = <M>(h: Html.H<M>, d: string) =>
   h.svg
     .attrs({
       viewBox: "0 0 24 24",
@@ -171,7 +168,6 @@ const Showcase = Html.component({
     faq: "what",
     modal: false,
     menu: false,
-    tooltip: false,
     page: 3,
     step: 1,
     chips: ["effect"],
@@ -197,8 +193,6 @@ const Showcase = Html.component({
     RequestedOpenMenu: ($) => $.evolve({ menu: true }),
     RequestedCloseMenu: ($) => $.evolve({ menu: false }),
     PickedMenuItem: ($, { value }) => $.evolve({ menu: false, lastAction: `menu: ${value}` }),
-    RequestedOpenTooltip: ($) => $.evolve({ tooltip: true }),
-    RequestedCloseTooltip: ($) => $.evolve({ tooltip: false }),
     ChangedPage: ($, { page }) => $.evolve({ page }),
     ClickedStep: ($, { step }) => $.evolve({ step }),
     ClickedNextStep: ($) => $.evolve({ step: (step) => Math.min(step + 1, 3) }),
@@ -231,7 +225,7 @@ const Showcase = Html.component({
             )
           ),
           Group(h, { gap: "xs" }).children(
-            Badge(h, { size: "lg" }).children("Mantine 8.3"),
+            Badge(h, { size: "lg" }).children("Mantine 9.8"),
             ActionIcon(h, {
               variant: "default",
               size: "lg",
@@ -266,7 +260,7 @@ const Showcase = Html.component({
           )
         ),
         // Form + tabs
-        Grid(h, { gutter: "lg" }).children(
+        Grid(h, { gap: "lg" }).children(
           GridCol(h, { span: 6 }).children(
             Card(h, { withBorder: true, padding: "lg", h: "100%" }).children(
               Stack(h).children(
@@ -459,14 +453,12 @@ const Showcase = Html.component({
                 }),
                 Tooltip(h, {
                   label: "Tooltips use the top layer",
-                  opened: model.tooltip,
-                  onChange: (opened) => opened ? Msg.RequestedOpenTooltip() : Msg.RequestedCloseTooltip(),
                   children: h.button.attr("type", "button").class("mantine-focus-auto", "demo-plain-button").children("Hover me")
                 })
               ),
               Text(h, { size: "sm", c: "dimmed" }).children(`Last menu action: ${model.lastAction}`),
               Alert(h, { title: "Heads up", icon: icon(h, INFO), color: "cyan" }).children(
-                "Popovers, menus and tooltips are positioned by @effect/ui-kit instead of Floating UI."
+                "Popovers, menus and tooltips open in the top layer, placed by @effect/ui-kit's positioning with Mantine's options."
               ),
               Blockquote(h, { cite: "– Mantine docs", color: "violet" }).children(
                 "Build fully functional accessible web applications faster than ever."

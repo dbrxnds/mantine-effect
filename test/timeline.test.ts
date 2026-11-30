@@ -1,41 +1,15 @@
 // @vitest-environment happy-dom
 import { Breadcrumbs as MBreadcrumbs, Pill as MPill, PillGroup as MPillGroup, Timeline as MTimeline } from "@mantine/core"
 import { UiSchema } from "@effect/ui"
-import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import { assert, describe, it } from "@effect/vitest"
+import { describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
-import type { ReactElement } from "react"
 import { Breadcrumbs } from "../src/components/Breadcrumbs.ts"
 import { Pill, PillGroup } from "../src/components/Pill.ts"
 import { Timeline, TimelineItem } from "../src/components/Timeline.ts"
-import { expectParity, m, type NormalNode, normalizeEffect, normalizeMantine, renderEffect, renderMantine } from "./parity.ts"
-
-/** Parity, minus attributes Mantine leaks onto the DOM through `...others` (PillGroup's `gap`). */
-const expectParityDropping = (
-  port: (h: Html.H<never>) => View.Input<never, never>,
-  mantine: ReactElement,
-  leaked: ReadonlyArray<string>
-) =>
-  Effect.map(renderEffect(port), (portHtml) => {
-    const strip = (nodes: ReadonlyArray<NormalNode | string>): ReadonlyArray<NormalNode | string> =>
-      nodes.map((node) =>
-        typeof node === "string" ? node : {
-          ...node,
-          attrs: Object.fromEntries(Object.entries(node.attrs).filter(([key]) => !leaked.includes(key))),
-          children: strip(node.children)
-        }
-      )
-    const mantineHtml = renderMantine(mantine)
-    try {
-      assert.deepStrictEqual(normalizeEffect(portHtml), strip(normalizeMantine(mantineHtml)))
-    } catch (error) {
-      ;(error as Error).message += `\n\nport:    ${portHtml}\nmantine: ${mantineHtml}`
-      throw error
-    }
-  })
+import { expectParity, m } from "./parity.ts"
 
 describe("Timeline parity", () => {
   const items = [
@@ -55,7 +29,12 @@ describe("Timeline parity", () => {
       className: "extra",
       classNames: { itemTitle: "t", item: "i" },
       styles: { itemBody: { color: "red" } }
-    }]
+    }],
+    ["active past the end", { active: 10 }],
+    ["reversed, right", { active: 0, reverseActive: true, align: "right" }],
+    ["css bullet size, numeric radius", { bulletSize: "2rem", radius: 0, lineWidth: "3px" }],
+    ["responsive style props", { mt: { base: 2, md: 12 } }],
+    ["unstyled and attributes", { unstyled: true, attributes: { root: { "data-x": "1" }, item: { "data-i": "2" } } }]
   ]
   for (const [name, props] of timelineCases) {
     it.effect(name, () =>
@@ -72,6 +51,29 @@ describe("Timeline parity", () => {
           items: [{ className: "it", style: { color: "blue" }, classNames: { itemBullet: "b" }, mod: { x: 1 }, children: "c" }]
         }),
       m(MTimeline, { active: 0 }, m(MTimeline.Item, { className: "it", style: { color: "blue" }, classNames: { itemBullet: "b" }, mod: { x: 1 } }, "c"))
+    ))
+  const opposite = [
+    { title: "A", opposite: "9:00" },
+    { title: "B", opposite: "10:00", alternate: true },
+    { title: "C" },
+    { title: "D", alternate: true, radius: 0 }
+  ]
+  for (const align of ["left", "right"] as const) {
+    it.effect(`opposite and alternate, ${align}`, () =>
+      expectParity(
+        (h) => Timeline(h, { active: 1, align, items: opposite.map((item, i) => ({ ...item, children: `c${i}` })) }),
+        m(MTimeline, { active: 1, align }, ...opposite.map((item, i) => m(MTimeline.Item, { ...item, key: i }, `c${i}`)))
+      ))
+  }
+  it.effect("opposite Styles API", () =>
+    expectParity(
+      (h) =>
+        Timeline(h, {
+          classNames: { itemOpposite: "o" },
+          styles: { itemOpposite: { color: "red" } },
+          items: [{ opposite: h.b("x"), classNames: { itemOpposite: "own" }, children: "c" }]
+        }),
+      m(MTimeline, { classNames: { itemOpposite: "o" }, styles: { itemOpposite: { color: "red" } } }, m(MTimeline.Item, { opposite: m("b", null, "x"), classNames: { itemOpposite: "own" } }, "c"))
     ))
   it.effect("lone TimelineItem", () =>
     expectParity(
@@ -94,6 +96,16 @@ describe("Breadcrumbs parity", () => {
       (h) => Breadcrumbs(h, { separator: "→", separatorMargin: "md", items: ["a", ["b", null, "c"]], mt: 4, className: "bc" }),
       m(MBreadcrumbs, { separator: "→", separatorMargin: "md", mt: 4, className: "bc" }, "a", ["b", null, "c"])
     ))
+  it.effect("a builder crumb's own style is replaced, as Mantine's clone does", () =>
+    expectParity(
+      (h) => Breadcrumbs(h, { items: [h.a.attr("href", "/").style({ color: "red" }).children("Home"), "x"], styles: { breadcrumb: { margin: "1px" } } }),
+      m(MBreadcrumbs, { styles: { breadcrumb: { margin: "1px" } } }, m("a", { href: "/", style: { color: "red" } }, "Home"), "x")
+    ))
+  it.effect("responsive style props and attributes", () =>
+    expectParity(
+      (h) => Breadcrumbs(h, { items: ["a", "b"], m: { base: 2, sm: 8 }, attributes: { separator: { "data-s": "1" } }, unstyled: true }),
+      m(MBreadcrumbs, { m: { base: 2, sm: 8 }, attributes: { separator: { "data-s": "1" } }, unstyled: true }, "a", "b")
+    ))
   it.effect("one item and Styles API", () =>
     expectParity(
       (h) => Breadcrumbs(h, { items: ["only"], classNames: { breadcrumb: "c" } }),
@@ -109,7 +121,10 @@ describe("Pill parity", () => {
     ["with remove", { withRemoveButton: true }],
     ["with remove disabled", { withRemoveButton: true, disabled: true, radius: "md" }],
     ["remove button props", { withRemoveButton: true, removeButtonProps: { "aria-label": "Remove", className: "rm", size: "xs" } }],
-    ["style props", { mt: 4, className: "extra", classNames: { label: "l" } }]
+    ["style props", { mt: 4, className: "extra", classNames: { label: "l" } }],
+    ["numeric radius", { radius: 0, withRemoveButton: true }],
+    ["responsive style props", { p: { base: 2, md: 6 } }],
+    ["Styles API", { withRemoveButton: true, classNames: { remove: "rm" }, styles: { remove: { margin: "1px" } }, attributes: { remove: { "data-r": "1" } }, unstyled: true }]
   ]
   for (const [name, props] of cases) {
     it.effect(name, () => expectParity((h) => Pill(h, props as any).children("React"), m(MPill, props, "React")))
@@ -128,9 +143,9 @@ describe("PillGroup parity", () => {
     ))
   it.effect("default", () => expectParity((h) => PillGroup(h), m(MPillGroup)))
   it.effect("gap", () =>
-    expectParityDropping((h) => PillGroup(h, { gap: "md", mt: 2 }), m(MPillGroup, { gap: "md", mt: 2 }), ["gap"]))
+    expectParity((h) => PillGroup(h, { gap: "md", mt: 2 }), m(MPillGroup, { gap: "md", mt: 2 }), { mantineQuirks: ["gap"] }))
   it.effect("numeric gap", () =>
-    expectParityDropping((h) => PillGroup(h, { gap: 4, size: "sm" }), m(MPillGroup, { gap: 4, size: "sm" }), ["gap"]))
+    expectParity((h) => PillGroup(h, { gap: 4, size: "sm" }), m(MPillGroup, { gap: 4, size: "sm" }), { mantineQuirks: ["gap"] }))
 })
 
 const Message = UiSchema.TaggedEnum({ RemovedTag: { tag: Schema.String } })

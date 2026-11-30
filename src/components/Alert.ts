@@ -11,8 +11,10 @@
  *   Alert(h, { title: "Saved", color: "teal", withCloseButton: true, onClose: Msg.ClickedDismiss() })
  *     .children("Your note was saved.")
  *
- * Declared divergences: ids come from `id` or `h.id("mantine-Alert", key)`
- * (key: a string `title`) instead of React's `useId`.
+ * Ids come from `id`, else `h.id("mantine-Alert", title)` (a string
+ * `title`), as React's `useId`.
+ *
+ * Declared divergences: none.
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

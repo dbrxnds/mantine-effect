@@ -13,10 +13,10 @@
  *   )
  *
  * Declared divergences: a Pill reads its group's `size` and `disabled`
- * from React context in Mantine; here pass them as `group`. The
- * PillsInput context (filled variant → `contrast`) is `variant: "contrast"`.
- * Mantine passes PillGroup's `gap` through to the DOM as a `gap`
- * attribute; the port only writes `--pg-gap`.
+ * from React context in Mantine; here pass them as `group`, and the
+ * PillsInput context (filled variant → `contrast`) is `variant: "contrast"`
+ * (composition, rule 2). Mantine's bug (rule 6): PillGroup's `gap` leaks onto
+ * the DOM as a `gap` attribute; not copied.
  */
 import type { Html } from "@effect/ui/html"
 import { PillClasses } from "../core/classes.ts"

@@ -8,9 +8,13 @@
  *
  *   Title(h, { order: 3, size: "h1" }).children("Settings")
  *
- * Declared divergences: `order` is typed `1`…`6`; Mantine renders nothing for
- * any other order, the port renders an `h1`. The builder's static type is the
- * `<h1>` one for every order.
+ * The builder's static type is the `<h1>` one for every order.
+ *
+ * Declared divergences: none.
+ *
+ * Not portable: `order` is typed `1`…`6`, as Mantine's. For an untyped other
+ * order Mantine renders nothing; a view function that returns a builder
+ * can't (`forward` must return an element), so the port renders an `h1`.
  */
 import type { Html } from "@effect/ui/html"
 import { TitleClasses } from "../core/classes.ts"

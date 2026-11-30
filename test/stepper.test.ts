@@ -2,11 +2,11 @@ import { Stepper as MStepper } from "@mantine/core"
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing"
-import { TestHost } from "@effect/ui/testing"
+import { Locator, TestHost } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, Schema } from "effect"
 import { Stepper, type StepperOptions } from "../src/components/Stepper.ts"
-import { expectParity, m } from "./parity.ts"
+import { expectParity, m, renderEffect } from "./parity.ts"
 
 type Step = Record<string, unknown> & { readonly children?: string }
 
@@ -65,6 +65,53 @@ describe("Stepper parity", () => {
       { label: "Fourth", withIcon: false, className: "extra", children: "Step 4" }
     ]))
   it.effect("style props", () => parity({ active: 0, mt: "md", className: "outer", style: { color: "red" } }))
+  it.effect("responsive style props, unstyled", () => parity({ active: 1, p: { base: 2, md: 6 }, unstyled: true }))
+  it.effect("labelPosition bottom", () => parity({ active: 1, labelPosition: "bottom" }))
+  it.effect("labelPosition is dropped in vertical", () => parity({ active: 1, labelPosition: "bottom", orientation: "vertical" }))
+  it.effect("classNames and styles, stepLoader", () =>
+    parity(
+      {
+        active: 1,
+        classNames: { stepIconContent: "ic", stepLoader: "ld", stepCompletedIcon: "ci" },
+        styles: { stepLoader: { margin: "1px" }, stepLabel: { color: "red" } }
+      },
+      [
+        { label: "First", loading: true, children: "Step 1" },
+        { label: "Second", loading: true, children: "Step 2" }
+      ]
+    ))
+  it.effect("function fragments", () =>
+    expectParity(
+      (h) =>
+        Stepper(h, {
+          active: 1,
+          steps: [
+            { label: (step) => `L${step}`, description: (step) => `D${step}`, children: "1" },
+            { label: "Second", icon: (step) => `I${step}`, progressIcon: (step) => `P${step}`, children: "2" }
+          ],
+          completedIcon: (step) => h.b(`C${step}`)
+        }),
+      m(
+        MStepper,
+        { active: 1, completedIcon: ({ step }: any) => m("b", null, `C${step}`) },
+        m(MStepper.Step, { label: ({ step }: any) => `L${step}`, description: ({ step }: any) => `D${step}` }, "1"),
+        m(MStepper.Step, { label: "Second", icon: ({ step }: any) => `I${step}`, progressIcon: ({ step }: any) => `P${step}` }, "2")
+      )
+    ))
+  it.effect("keepMounted: the active step's content shows, the others are kept hidden", () =>
+    Effect.gen(function*() {
+      const html = yield* renderEffect((h) =>
+        Stepper(h, { active: 1, keepMounted: true, steps: defaultSteps as any, completed: "Done" })
+      )
+      assert.match(html, /style="display:none"[^>]*>Step 1</)
+      assert.match(html, /class="[^"]*mantine-Stepper-content"[^>]*>Step 2</)
+      assert.match(html, /display:none[^>]*>Done</)
+      // Mantine (React's <Activity>) leaves the hidden ones out of server HTML.
+      yield* expectParity(
+        (h) => Stepper(h, { active: 1, keepMounted: false, steps: defaultSteps as any }),
+        m(MStepper, { active: 1, keepMounted: false }, ...defaultSteps.map(({ children, ...step }, i) => m(MStepper.Step, { key: i, ...step }, children)))
+      )
+    }))
 })
 
 const HarnessMessage = UiSchema.TaggedEnum({ ClickedStep: { step: Schema.Number } })
@@ -108,6 +155,27 @@ it.layer(TestHost.layer(), { buildPerTest: true })("Stepper behaviour", (it) => 
       yield* play.expect(step("Third")).toHaveAttribute("data-progress", "true")
       yield* play.click(step("First"))
       yield* play.expect(log).toHaveText("2,0")
+    }))
+
+  it.effect("a step's completed icon pops in and out with Mantine's 200ms transition", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(makeHarness(true), {})
+      const completedIcon = (name: string) =>
+        Locator.inside(step(name), Locator.className("mantine-Stepper-stepCompletedIcon"))
+      // Step 1 is completed from the start: entered styles.
+      yield* play.expect(completedIcon("First")).toHaveStyle({
+        opacity: "1",
+        transform: "scale(1)",
+        transitionDuration: "200ms"
+      })
+      yield* play.expect(completedIcon("Second")).toBeAbsent()
+      // Completing step 2: its icon mounts with the "out" styles first, to pop in.
+      yield* play.click(step("Third"))
+      yield* play.expect(completedIcon("Second")).toHaveStyle({ opacity: "0", transform: "scale(.9) translateY(10px)" })
+      // Back to step 1: its icon stays while it pops out, beside the step number.
+      yield* play.click(step("First"))
+      yield* play.expect(completedIcon("First")).toExist()
+      yield* play.expect(Locator.inside(step("First"), Locator.className("mantine-Stepper-stepIconContent"))).toHaveText("1")
     }))
 
   it.effect("a step that isn't selectable sends nothing", () =>

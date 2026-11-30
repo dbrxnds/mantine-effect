@@ -4,8 +4,9 @@
  * Upstream: `@mantine/core/components/Card`. Same DOM (a `Paper` root with
  * Card's classes, sections as children), classes, data attributes and CSS
  * variables. `Card` returns the root: `.children(...)` lands in it. When it is
- * built, sections that are its first or last child get `data-first-section` /
- * `data-last-section`, as Mantine's `cloneElement` does.
+ * built, its sections get `data-orientation`, and those that are its first or
+ * last child `data-first-section` / `data-last-section`, as Mantine's
+ * `cloneElement` does.
  *
  * Mantine's sections read the card's Styles API through React context. Here a
  * section takes the card's options as `card` when it needs them
@@ -16,11 +17,15 @@
  *     Text(h, { fw: 500 }).children("Norway Fjord Adventures")
  *   )
  *
- * Declared divergences: a section is recognised by its static
- * `mantine-Card-section` class, so a section rendered by other means isn't
- * marked first/last; adjacent text children merge into one node, which can
- * shift what counts as first or last. The card's settings reach a section only
- * through its `card` option.
+ * Declared divergences:
+ * - Composition (item 2): Mantine finds its sections by React element type;
+ *   Effect UI children carry no component type, so the card recognises a
+ *   section by its static `mantine-Card-section` class. The card's Styles API
+ *   reaches a section through its `card` option, as React context can't.
+ *
+ * Not portable: Effect UI drops `""` children and merges adjacent text
+ * children when they are added, before the card sees them, so `""` in front
+ * of a section (which React counts) doesn't stop it being first.
  */
 import { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -48,6 +53,8 @@ export interface CardOptions<T extends Html.ContainerTag = "div">
   readonly shadow?: MantineShadow | undefined
   readonly radius?: MantineRadius | undefined
   readonly withBorder?: boolean | undefined
+  /** `vertical` (the default) or `horizontal`: sections bleed through the matching sides. */
+  readonly orientation?: "vertical" | "horizontal" | undefined
   readonly variant?: string | undefined
 }
 
@@ -64,9 +71,16 @@ export const Card = <Msg, T extends Html.ContainerTag = "div">(
   h: Html.H<Msg>,
   options: CardOptions<T> = {}
 ): BoxElement<Msg, T> => {
-  const props = useProps("Card", null, options)
-  const { classNames: _classNames, styles: _styles, vars: _vars, attributes: _attributes, padding: _padding, ...others } =
-    props
+  const props = useProps("Card", { orientation: "vertical" }, options)
+  const {
+    classNames: _classNames,
+    styles: _styles,
+    vars: _vars,
+    attributes: _attributes,
+    padding: _padding,
+    orientation,
+    ...others
+  } = props
   const getStyles = createStyles<CardSelector, typeof props>({
     name: "Card",
     classes: CardClasses,
@@ -78,7 +92,7 @@ export const Card = <Msg, T extends Html.ContainerTag = "div">(
     ...others,
     className: root.className,
     style: root.style,
-    attributes: { root: root.attributes }
+    attributes: { root: { "data-orientation": orientation, ...root.attributes } }
   }) as BoxElement<Msg, T>
   return paper.forward((node) => {
     const element = View.build(node, [])
@@ -86,11 +100,12 @@ export const Card = <Msg, T extends Html.ContainerTag = "div">(
     return {
       ...element,
       children: element.children.map((child, index) =>
-        isSection(child) && (index === 0 || index === last)
+        isSection(child)
           ? {
             ...child,
             attrs: {
               ...(child as View.Element<Msg, any>).attrs,
+              ...(orientation === undefined ? {} : { "data-orientation": orientation }),
               ...(index === 0 ? { "data-first-section": "true" } : {}),
               ...(index === last ? { "data-last-section": "true" } : {})
             }

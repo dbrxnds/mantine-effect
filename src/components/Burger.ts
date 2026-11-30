@@ -8,11 +8,13 @@
  *
  *   Burger(h, { opened: model.navOpen, "aria-label": "Toggle navigation", onPress: Msg.ClickedBurger() })
  *
- * Declared divergences: the open/close morph is Mantine's CSS transition on
- * `data-opened` and works unchanged; the port renders each state as is.
- * Mantine passes `color` and `size` through to the DOM; the port writes
- * `size` as `data-size` (as Mantine's Box) and doesn't write a `color`
- * attribute.
+ * The open/close morph is Mantine's CSS transition on `data-opened`, so it
+ * works unchanged. Mantine renders `UnstyledButton` with the rest of its
+ * props, so `component` (tag or builder) and `renderRoot` work as there.
+ *
+ * Declared divergences: Mantine's bug (rule 6): Mantine passes `color`
+ * through to the DOM as a `color` attribute; not copied (`size` becomes
+ * `data-size`, as Mantine's Box writes it).
  */
 import type { Html } from "@effect/ui/html"
 import { getThemeColor } from "../core/color.ts"
@@ -27,11 +29,19 @@ import {
   useProps
 } from "../core/styles.ts"
 import { getSize, type MantineSize, rem } from "../core/units.ts"
-import { unstyledButtonStyles } from "./UnstyledButton.ts"
+import {
+  type AnyElement,
+  type PolymorphicProps,
+  renderRootWith,
+  unstyledButtonRoot,
+  unstyledButtonStyles
+} from "./UnstyledButton.ts"
 
 export type BurgerSelector = "root" | "burger"
 
-export interface BurgerOptions<Msg> extends BoxProps, StylesApiProps<BurgerSelector>, ThemeProps {
+export interface BurgerOptions<Msg>
+  extends BoxProps, StylesApiProps<BurgerSelector>, ThemeProps, PolymorphicProps<Msg>
+{
   readonly opened?: boolean | undefined
   /** Theme color key or any CSS color of the lines. */
   readonly color?: string | undefined
@@ -67,15 +77,18 @@ export const Burger = <Msg>(h: Html.H<Msg>, options: BurgerOptions<Msg> = {}) =>
       }
     })
   })
-  const root = applyBox(h.button, unstyledButtonStyles(getStyles("root"), { theme, unstyled: props.unstyled }), {
-    size: props.size,
-    mod: props.mod,
-    box: props,
-    theme,
-    attrs: { "aria-label": props["aria-label"], ...props.attrs }
-  })
-    .attr("type", "button")
-    .disabled(props.disabled === true)
-    .children(styled(h.div, getStyles, "burger", { mod: ["reduce-motion", { opened: props.opened }] }))
-  return !props.disabled && props.onPress !== undefined ? root.on("click", props.onPress) : root
+  const root = applyBox(
+    unstyledButtonRoot(h, { component: props.component, disabled: props.disabled }),
+    // Mantine doesn't pass `unstyled` on to UnstyledButton: its classes stay.
+    unstyledButtonStyles(getStyles("root"), { theme }),
+    {
+      size: props.size,
+      mod: props.mod,
+      box: props,
+      theme,
+      attrs: { "aria-label": props["aria-label"], ...props.attrs }
+    }
+  ).children(styled(h.div, getStyles, "burger", { mod: ["reduce-motion", { opened: props.opened }] }))
+  const pressable: AnyElement<Msg> = !props.disabled && props.onPress !== undefined ? root.on("click", props.onPress) : root
+  return renderRootWith(pressable, props.renderRoot)
 }

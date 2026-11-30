@@ -16,14 +16,17 @@
  * The compound form is `DrawerRoot(h, { opened, onClose, children: (drawer) => [...] })`
  * with `DrawerOverlay(drawer)`, `DrawerContent(drawer).children(…)`, and so on.
  *
- * Declared divergences: see `ModalBase.ts` (top layer instead of a portal,
- * no slide transition, `<div role="dialog">` content, kit ARIA/ids). The
- * kit's own `Drawer` (swipe to dismiss, snap points) isn't used: Mantine's
- * drawer has no gestures, and `Dialog` gives the same focus/dismissal
- * behaviour with Mantine's layout. `Drawer.Stack`/`stackId`,
- * `transitionProps`, `withinPortal`, `scrollAreaComponent` aren't ported.
- * RTL `position` flipping is left to Mantine's CSS (`--drawer-justify` is
- * written for `right` as Mantine does).
+ * The content slides in from `position` (Mantine's `slide-right`,
+ * `slide-left`, `slide-down`, `slide-up`) unless `transitionProps` names
+ * another transition. `DrawerStack(h, { children: [...] })` is Mantine's
+ * `Drawer.Stack`. The kit's own `Drawer` (swipe to dismiss, snap points)
+ * isn't used: Mantine's drawer has no gestures, and `Dialog` gives the
+ * same focus/dismissal behaviour with Mantine's layout.
+ *
+ * Declared divergences: see `ModalBase.ts` (composition of the parts and
+ * stacks, top layer instead of a portal, `<div role="dialog">` content, kit
+ * ARIA/ids). RTL flipping of `position` follows Mantine's left-to-right
+ * table (the port has no direction context).
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -38,7 +41,9 @@ import {
 import type { MantineTheme } from "../core/theme.ts"
 import { getSize, type MantineRadius, type MantineSize, rem } from "../core/units.ts"
 import type { CloseButtonOptions } from "./CloseButton.ts"
+import type { TransitionOverride } from "./Popover.ts"
 import {
+  DrawerStack,
   isPresent,
   modalBase,
   modalBaseBody,
@@ -51,11 +56,15 @@ import {
   type ModalBaseSelector,
   modalBaseTitle,
   type ModalOverlayOptions,
-  type ModalPartOptions
+  type ModalPartOptions,
+  modalScrollArea
 } from "./ModalBase.ts"
 
 export type DrawerSelector = ModalBaseSelector
 export type DrawerPosition = "top" | "bottom" | "left" | "right"
+export { DrawerStack }
+
+const drawerTransitions = { top: "slide-down", bottom: "slide-up", left: "slide-right", right: "slide-left" } as const
 
 /** The context `DrawerRoot` hands its `children` function, for the compound parts. */
 export type DrawerContext<Msg> = ModalBaseContext<Msg>
@@ -76,7 +85,7 @@ export interface DrawerOptions<Msg> extends Omit<DrawerRootOptions<Msg>, "childr
   readonly title?: View.Input<Msg> | undefined
   /** `true` by default. */
   readonly withOverlay?: boolean | undefined
-  readonly overlayProps?: (ModalPartOptions & ModalOverlayOptions) | undefined
+  readonly overlayProps?: (ModalPartOptions & ModalOverlayOptions & { readonly transitionProps?: TransitionOverride<NoInfer<Msg>> | undefined }) | undefined
   /** `true` by default. */
   readonly withCloseButton?: boolean | undefined
   readonly closeButtonProps?: Omit<CloseButtonOptions<Msg>, "onPress"> | undefined
@@ -114,7 +123,11 @@ export const drawerVars = (_: MantineTheme, { position, size, offset }: DrawerRo
 
 /** Mantine's `DrawerRoot`: the dialog, its root element and the context for the parts. */
 export const DrawerRoot = <Msg>(h: Html.H<Msg>, options: DrawerRootOptions<Msg>) => {
-  const props = useProps("DrawerRoot", defaultProps as Partial<DrawerRootOptions<Msg>>, options)
+  const resolvedProps = useProps("DrawerRoot", defaultProps as Partial<DrawerRootOptions<Msg>>, options)
+  const props = {
+    ...resolvedProps,
+    transitionProps: { transition: drawerTransitions[resolvedProps.position ?? "left"], ...resolvedProps.transitionProps }
+  }
   const getStyles = createStyles<DrawerSelector, typeof props & ThemeProps & BoxProps>({
     name: "Drawer",
     classes: DrawerClasses,
@@ -129,6 +142,8 @@ export const DrawerRoot = <Msg>(h: Html.H<Msg>, options: DrawerRootOptions<Msg>)
     size: props.size,
     contentMod: {},
     contentRadius: props.radius || 0,
+    scrollStyle: { height: "calc(100vh - var(--drawer-offset) * 2)" },
+    transition: "pop",
     getStyles: (selector, opts = {}) =>
       selector === "root" ? getStyles(selector) : getStyles(selector, { className: opts.className, style: opts.style }),
     children: (ctx) => props.children?.(ctx) ?? null
@@ -172,17 +187,22 @@ export const Drawer = <Msg>(h: Html.H<Msg>, options: DrawerOptions<Msg>) => {
   const withCloseButton = options.withCloseButton !== false
   const hasHeader = isPresent(options.title) || withCloseButton
   const { title, overlayProps, closeButtonProps, children, ...rootOptions } = options
+  const { transitionProps: overlayTransitionProps, ...overlayOptions } = overlayProps ?? {}
   return DrawerRoot(h, {
     ...rootOptions,
+    ...(overlayTransitionProps === undefined ? {} : { overlayTransitionProps }),
+    ...(withOverlay ? {} : { overlayVisible: false }),
     children: (drawer) => [
-      withOverlay && DrawerOverlay(drawer, overlayProps),
+      withOverlay && DrawerOverlay(drawer, overlayOptions),
       DrawerContent(drawer).children(
-        hasHeader &&
+        modalScrollArea(drawer, [
+          hasHeader &&
           DrawerHeader(drawer).children(
             isPresent(title) && DrawerTitle(drawer).children(title),
             withCloseButton && DrawerCloseButton(drawer, closeButtonProps)
           ),
-        DrawerBody(drawer).children(children)
+          DrawerBody(drawer).children(children)
+        ])
       )
     ]
   })

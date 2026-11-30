@@ -9,10 +9,11 @@
  *
  *   Breadcrumbs(h, { items: [h.a.attr("href", "/").children("Home"), h.a.attr("href", "/docs").children("Docs"), "Page"] })
  *
+ * As Mantine's clone, a builder crumb keeps its classes and gets the
+ * breadcrumb's, and its own `style` is replaced by the breadcrumb styles.
+ *
  * Declared divergences: the crumbs are an `items` option rather than
- * children (no React `Children`/`cloneElement`). Mantine's clone replaces an
- * element child's own `style` with the breadcrumb styles (an empty object
- * by default); the port keeps the child's style.
+ * children (composition, rule 2: no React `Children`/`cloneElement`).
  */
 import { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -61,7 +62,7 @@ export const Breadcrumbs = <Msg>(h: Html.H<Msg>, options: BreadcrumbsOptions<Msg
   items.forEach((item, index) => {
     children.push(
       item instanceof View.ElementBuilder
-        ? applyBox(item as any, getStyles("breadcrumb"))
+        ? applyBox((item as any).attr("style", undefined), getStyles("breadcrumb"))
         : styled(h.div, getStyles, "breadcrumb").children(item)
     )
     if (index !== items.length - 1) children.push(styled(h.div, getStyles, "separator").children(props.separator))

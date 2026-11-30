@@ -1,18 +1,14 @@
 /**
  * PasswordInput — Mantine `PasswordInput` on Effect UI.
  *
- * Upstream: `@mantine/core/components/PasswordInput`. Same DOM
+ * Upstream: `@mantine/core/components/PasswordInput` (Mantine 9). Same DOM
  * (`InputWrapper` root > `Input` wrapper > `div.input` > `input.innerInput`,
  * with the visibility toggle, a subtle gray `ActionIcon`, in the right
  * section), classes, ids, data attributes and CSS variables.
  *
  * Visibility is a controlled option: `visible` comes in and the toggle sends
  * `onVisibilityChange(!visible)`. Mantine offers exactly this controlled
- * pair, so the caller can hold the state and PORTING.md's "state the caller
- * can't hold" case (which calls for an `Html.component`) doesn't apply. A
- * component would also force every option into a Schema: no `View.Input`
- * label or sections, no `theme`, and a key per instance. So this is a view
- * function like `TextInput`, and a form keeps `visible` next to the value:
+ * pair, and the caller keeps `visible` next to the value:
  *
  *   PasswordInput(h, {
  *     label: "Password",
@@ -22,22 +18,20 @@
  *     onVisibilityChange: (visible) => Msg.ToggledPasswordVisibility({ visible })
  *   })
  *
- * The toggle reacts on `mousedown` (cancelled, so the field keeps focus) and
- * on Space, as Mantine's.
+ * The toggle reacts on `mousedown` (cancelled, so the field keeps focus; a
+ * tap sends one too) and on Space and Enter, as Mantine's. It's out of the
+ * tab order unless `visibilityToggleFocusable`.
  *
- * Declared divergences: no uncontrolled `defaultVisible` (left out, the
- * password is hidden and the toggle still sends `onVisibilityChange`); the
- * toggle's `touchend` handler isn't ported (a tap also fires `mousedown`);
- * `visibilityToggleButtonProps` takes only `aria-label`/`variant`; the toggle
- * is drawn inline with `ActionIcon`'s classes rather than through another
- * family's `ActionIcon` port. Those of `Input.ts` too.
+ * Declared divergences: State ownership (1): no uncontrolled
+ * `defaultVisible` (left out, the password is hidden and the toggle still
+ * sends `onVisibilityChange`), no `ref`. Those of `Input.ts` too.
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { ActionIconClasses, PasswordInputClasses } from "../core/classes.ts"
-import { applyBox, createStyles, cx, useProps } from "../core/styles.ts"
+import { applyBox, createStyles, cx } from "../core/styles.ts"
 import type { MantineTheme } from "../core/theme.ts"
-import { getRadius, getSize } from "../core/units.ts"
+import { getRadius, getSize, type MantineRadius } from "../core/units.ts"
 import { inlineUnstyledButtonStyles } from "./InlineInput.ts"
 import {
   bindField,
@@ -47,13 +41,30 @@ import {
   present,
   renderInputFrame,
   resolveInputWrapper,
-  textFieldAttrs
+  textFieldAttrs,
+  useInputProps
 } from "./Input.ts"
 
 export type PasswordInputSelector = InputBaseSelector | "innerInput" | "visibilityToggle"
 
-export interface PasswordInputOptions<Msg>
-  extends Omit<InputBaseOptions<Msg>, "component" | "type" | "classNames" | "styles" | "attributes" | "vars">
+/** `visibilityToggleButtonProps`: the toggle `ActionIcon`'s props. */
+export interface PasswordInputToggleProps {
+  /** Default `"Toggle password visibility"`. */
+  readonly "aria-label"?: string | undefined
+  /** Default `"subtle"`. */
+  readonly variant?: string | undefined
+  readonly radius?: MantineRadius | undefined
+  readonly className?: string | undefined
+  readonly style?: Html.Style | undefined
+  /** Extra attributes on the button. */
+  readonly attrs?: Readonly<Record<string, string | undefined>> | undefined
+}
+
+export interface PasswordInputOptions<Msg> extends
+  Omit<
+    InputBaseOptions<Msg>,
+    "component" | "children" | "type" | "classNames" | "styles" | "attributes" | "vars"
+  >
 {
   readonly classNames?: Partial<Record<PasswordInputSelector, string>> | undefined
   readonly styles?: Partial<Record<PasswordInputSelector, Html.Style>> | undefined
@@ -62,13 +73,12 @@ export interface PasswordInputOptions<Msg>
   /** Whether the password shows as text. */
   readonly visible?: boolean | undefined
   /** Maps the visibility the toggle asks for to the caller's message. */
-  readonly onVisibilityChange?: ((visible: boolean) => Msg | undefined) | undefined
+  readonly onVisibilityChange?: ((visible: boolean) => NoInfer<Msg> | undefined) | undefined
   /** Replaces the eye icon; gets whether the password is revealed. */
   readonly visibilityToggleIcon?: ((reveal: boolean) => View.Input<Msg>) | undefined
-  readonly visibilityToggleButtonProps?: {
-    readonly "aria-label"?: string | undefined
-    readonly variant?: string | undefined
-  } | undefined
+  readonly visibilityToggleButtonProps?: PasswordInputToggleProps | undefined
+  /** Puts the toggle in the tab order. Default `false`. */
+  readonly visibilityToggleFocusable?: boolean | undefined
 }
 
 export const passwordInputVars = (_: MantineTheme, { size }: { readonly size?: unknown }) => ({
@@ -78,27 +88,53 @@ export const passwordInputVars = (_: MantineTheme, { size }: { readonly size?: u
   }
 })
 
-const HIDDEN_PATH =
-  "M7.5 11C4.80285 11 2.52952 9.62184 1.09622 7.50001C2.52952 5.37816 4.80285 4 7.5 4C10.1971 4 12.4705 5.37816 13.9038 7.50001C12.4705 9.62183 10.1971 11 7.5 11ZM7.5 3C4.30786 3 1.65639 4.70638 0.0760002 7.23501C-0.0253338 7.39715 -0.0253334 7.60288 0.0760014 7.76501C1.65639 10.2936 4.30786 12 7.5 12C10.6921 12 13.3436 10.2936 14.924 7.76501C15.0253 7.60288 15.0253 7.39715 14.924 7.23501C13.3436 4.70638 10.6921 3 7.5 3ZM7.5 9.5C8.60457 9.5 9.5 8.60457 9.5 7.5C9.5 6.39543 8.60457 5.5 7.5 5.5C6.39543 5.5 5.5 6.39543 5.5 7.5C5.5 8.60457 6.39543 9.5 7.5 9.5Z"
-const REVEALED_PATH =
-  "M13.3536 2.35355C13.5488 2.15829 13.5488 1.84171 13.3536 1.64645C13.1583 1.45118 12.8417 1.45118 12.6464 1.64645L10.6828 3.61012C9.70652 3.21671 8.63759 3 7.5 3C4.30786 3 1.65639 4.70638 0.0760002 7.23501C-0.0253338 7.39715 -0.0253334 7.60288 0.0760014 7.76501C0.902945 9.08812 2.02314 10.1861 3.36061 10.9323L1.64645 12.6464C1.45118 12.8417 1.45118 13.1583 1.64645 13.3536C1.84171 13.5488 2.15829 13.5488 2.35355 13.3536L4.31723 11.3899C5.29348 11.7833 6.36241 12 7.5 12C10.6921 12 13.3436 10.2936 14.924 7.76501C15.0253 7.60288 15.0253 7.39715 14.924 7.23501C14.0971 5.9119 12.9769 4.81391 11.6394 4.06771L13.3536 2.35355ZM9.90428 4.38861C9.15332 4.1361 8.34759 4 7.5 4C4.80285 4 2.52952 5.37816 1.09622 7.50001C1.87284 8.6497 2.89609 9.58106 4.09974 10.1931L9.90428 4.38861ZM5.09572 10.6114L10.9003 4.80685C12.1039 5.41894 13.1272 6.35031 13.9038 7.50001C12.4705 9.62183 10.1971 11 7.5 11C6.65241 11 5.84668 10.8639 5.09572 10.6114Z"
+const strokePath = <Msg>(h: Html.H<Msg>, d: string) =>
+  h.path.attrs({
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "stroke-width": "16",
+    d
+  })
 
 /** Mantine's `PasswordToggleIcon`: an eye, struck through once revealed. */
 export const PasswordToggleIcon = <Msg>(h: Html.H<Msg>, reveal: boolean) =>
   h.svg
-    .attrs({ viewBox: "0 0 15 15", fill: "none", xmlns: "http://www.w3.org/2000/svg" })
+    .attrs({ xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 256 256" })
     .style({ width: "var(--psi-icon-size)", height: "var(--psi-icon-size)" })
     .children(
-      h.path.attrs({
-        d: reveal ? REVEALED_PATH : HIDDEN_PATH,
-        fill: "currentColor",
-        "fill-rule": "evenodd",
-        "clip-rule": "evenodd"
-      })
+      ...(reveal
+        ? [
+          h.path.attrs({ fill: "none", d: "M0 0h256v256H0z" }),
+          strokePath(h, "M48 40l160 176M154.91 157.6a40 40 0 01-53.82-59.2M135.53 88.71a40 40 0 0132.3 35.53"),
+          strokePath(
+            h,
+            "M208.61 169.1C230.41 149.58 240 128 240 128s-32-72-112-72a126 126 0 00-20.68 1.68M74 68.6C33.23 89.24 16 128 16 128s32 72 112 72a118.05 118.05 0 0054-12.6"
+          )
+        ]
+        : [
+          h.path.attrs({ fill: "none", d: "M0 0h256v256H0z" }),
+          strokePath(h, "M128 56c-80 0-112 72-112 72s32 72 112 72 112-72 112-72-32-72-112-72z"),
+          h.circle.attrs({
+            cx: "128",
+            cy: "128",
+            r: "40",
+            fill: "none",
+            stroke: "currentColor",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            "stroke-width": "16"
+          })
+        ])
     )
 
 export const PasswordInput = <Msg>(h: Html.H<Msg>, options: PasswordInputOptions<Msg> = {}) => {
-  const props = useProps("PasswordInput", null, options)
+  const props = useInputProps(
+    "PasswordInput",
+    { visibilityToggleFocusable: false, size: "sm" } as Partial<PasswordInputOptions<Msg>>,
+    options
+  )
   const { theme, disabled } = props
   const visible = props.visible === true
   const getStyles = createStyles<PasswordInputSelector, typeof props>({
@@ -109,14 +145,21 @@ export const PasswordInput = <Msg>(h: Html.H<Msg>, options: PasswordInputOptions
   })
   const id = deriveInputId(h, "PasswordInput", props)
   const root = getStyles("root")
-  const wrapper = resolveInputWrapper(h, { ...props, id }, {
+  const wrapper = resolveInputWrapper(h, {
+    ...props,
+    id,
+    labelProps: { ...props.labelProps, htmlFor: id }
+  }, {
     staticSelector: "PasswordInput",
     idName: "PasswordInput",
     root: { className: root.className, style: root.style as Html.Style }
   })
 
-  // The toggle: Mantine's subtle gray ActionIcon.
-  const toggleVariant = props.visibilityToggleButtonProps?.variant ?? "subtle"
+  // The toggle: Mantine's subtle gray ActionIcon, drawn with ActionIcon's
+  // classes and variables so it can take the field's key and mouse handlers.
+  const toggleProps = props.visibilityToggleButtonProps
+  const toggleVariant = toggleProps?.variant ?? "subtle"
+  const toggleRadius = toggleProps?.radius ?? props.radius
   const colors = theme.variantColorResolver({ color: "gray", theme, variant: toggleVariant })
   const toggleClass = getStyles("visibilityToggle")
   const actionIcon = createStyles<"root" | "icon", { theme: MantineTheme; unstyled?: boolean | undefined }>({
@@ -125,7 +168,7 @@ export const PasswordInput = <Msg>(h: Html.H<Msg>, options: PasswordInputOptions
     props: { theme, unstyled: props.unstyled },
     varsResolver: () => ({
       root: {
-        "--ai-radius": props.radius === undefined ? undefined : getRadius(props.radius),
+        "--ai-radius": toggleRadius === undefined ? undefined : getRadius(toggleRadius),
         "--ai-bg": colors.background,
         "--ai-hover": colors.hover,
         "--ai-hover-color": colors.hoverColor,
@@ -134,30 +177,31 @@ export const PasswordInput = <Msg>(h: Html.H<Msg>, options: PasswordInputOptions
       }
     })
   })
-  const aiRoot = actionIcon("root", { active: !disabled, className: toggleClass.className })
+  const aiRoot = actionIcon("root", { active: !disabled, className: cx(toggleClass.className, toggleProps?.className) })
   const buttonStyles = inlineUnstyledButtonStyles(theme, props.unstyled, {
     className: aiRoot.className,
-    style: { ...toggleClass.style, ...aiRoot.style },
+    style: { ...toggleClass.style, ...aiRoot.style, ...toggleProps?.style } as Record<string, string>,
     attributes: toggleClass.attributes
   })
   const toggle = props.onVisibilityChange
-  const ariaLabel = props.visibilityToggleButtonProps?.["aria-label"]
   const toggleBase = applyBox(h.button, buttonStyles, {
     variant: toggleVariant,
     mod: { disabled },
     attrs: {
       type: "button",
-      "aria-hidden": props.visibilityToggleButtonProps === undefined ? "true" : "false",
-      "aria-label": ariaLabel,
       "aria-pressed": String(visible),
-      tabindex: "-1",
-      disabled: disabled ? "" : undefined
+      tabindex: props.visibilityToggleFocusable ? "0" : "-1",
+      "aria-label": toggleProps?.["aria-label"] ?? "Toggle password visibility",
+      disabled: disabled ? "" : undefined,
+      ...toggleProps?.attrs
     }
   })
   const toggleButton = toggle !== undefined && !disabled
     ? toggleBase
       .on("mousedown", () => toggle(!visible), { preventDefault: "always" })
-      .on("keydown", ({ key }) => key === " " ? toggle(!visible) : undefined, { preventDefault: true })
+      .on("keydown", ({ key }) => key === " " || key === "Enter" ? toggle(!visible) : undefined, {
+        preventDefault: true
+      })
     : toggleBase
   const icon = props.visibilityToggleIcon ? props.visibilityToggleIcon(visible) : PasswordToggleIcon(h, visible)
   const visibilityToggle = toggleButton.children(
@@ -171,6 +215,7 @@ export const PasswordInput = <Msg>(h: Html.H<Msg>, options: PasswordInputOptions
       "data-with-left-section": present(props.leftSection) ? "true" : undefined,
       disabled: disabled ? "" : undefined,
       id,
+      dir: props.dir,
       ...textFieldAttrs(props),
       "aria-describedby": wrapper.ctx.describedBy,
       autocomplete: props.autoComplete || "off",
@@ -180,7 +225,10 @@ export const PasswordInput = <Msg>(h: Html.H<Msg>, options: PasswordInputOptions
 
   const frame = renderInputFrame(h, h.div.children(inner), {
     ...props,
+    vars: undefined,
     rightSection: props.rightSection ?? visibilityToggle,
+    // Mantine passes `rightSectionPointerEvents || "all"` to Input, whose
+    // variables read PasswordInput's own props: only the caller's shows.
     withAria: false,
     required: undefined
   }, {

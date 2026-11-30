@@ -2,7 +2,8 @@ import { Pagination as MPagination } from "@mantine/core"
 import { usePagination } from "@mantine/hooks"
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing"
+import { TestHost } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import { createElement } from "react"
@@ -11,7 +12,9 @@ import { Pagination, paginationRange } from "../src/components/Pagination.ts"
 import { expectParity, m } from "./parity.ts"
 
 /** The range the real `usePagination` computes, read out of a static render. */
-const mantineRange = (options: { total: number; page: number; siblings: number; boundaries: number }) => {
+const mantineRange = (
+  options: { total: number; page: number; siblings: number; boundaries: number; startValue?: number }
+) => {
   const Probe = () => createElement("pre", null, JSON.stringify(usePagination(options).range))
   const html = renderToStaticMarkup(createElement(Probe))
   return JSON.parse(html.slice("<pre>".length, -"</pre>".length).replace(/&quot;/g, "\""))
@@ -32,6 +35,21 @@ describe("paginationRange", () => {
       }
     }
     assert.isAbove(checked, 5000)
+  })
+
+  it("matches usePagination with a startValue", () => {
+    for (const startValue of [1, 3, 5.5]) {
+      for (let total = 0; total <= 20; total++) {
+        for (let page = startValue; page <= Math.max(total, startValue); page++) {
+          for (const siblings of [0, 1, 2]) {
+            for (const boundaries of [0, 1, 2]) {
+              const options = { total, page, siblings, boundaries, startValue }
+              assert.deepStrictEqual(paginationRange(options), mantineRange(options), JSON.stringify(options))
+            }
+          }
+        }
+      }
+    }
   })
 
   it("truncates a fractional total", () => {
@@ -55,7 +73,11 @@ describe("Pagination parity", () => {
     ["no pages", { total: 5, withPages: false, withEdges: true }],
     ["one page", { total: 1 }],
     ["style props", { total: 3, mt: "md", className: "extra", style: { color: "red" } }],
-    ["classNames and styles", { total: 3, classNames: { control: "c", dots: "d" }, styles: { root: { padding: "1px" } } }]
+    ["classNames and styles", { total: 3, classNames: { control: "c", dots: "d" }, styles: { root: { padding: "1px" } } }],
+    ["startValue", { total: 15, startValue: 5, value: 9 }],
+    ["responsive layout", { total: 20, value: 7, layout: "responsive", withEdges: true }],
+    ["responsive layout, no pages", { total: 20, layout: "responsive", withPages: false }],
+    ["responsive style props, unstyled", { total: 3, m: { base: 2, sm: 4 }, unstyled: true }]
   ]
   for (const [name, props] of cases) {
     it.effect(name, () => expectParity((h) => Pagination(h, props as any), m(MPagination, props)))
@@ -63,6 +85,49 @@ describe("Pagination parity", () => {
 
   it.effect("hideWithOnePage", () =>
     expectParity((h) => Pagination(h, { total: 1, hideWithOnePage: true }), m(MPagination, { total: 1, hideWithOnePage: true })))
+
+  it.effect("formatLabel", () =>
+    expectParity(
+      (h) => Pagination(h, { total: 4, value: 2, layout: "responsive", formatLabel: ({ page, totalPages }) => `${page}/${totalPages}` }),
+      m(MPagination, { total: 4, value: 2, layout: "responsive", formatLabel: ({ page, totalPages }: any) => `${page}/${totalPages}` })
+    ))
+
+  it.effect("icon components get Mantine's class and size", () =>
+    Effect.gen(function*() {
+      const icon = (name: string) => (props: { className?: string | undefined; style: object }) =>
+        createElement("i", { className: props.className, style: props.style }, name)
+      const portIcon = (h: Html.H<never>, name: string) => (props: { className?: string | undefined; style: Html.Style }) =>
+        (props.className === undefined ? h.i : h.i.class(props.className)).style(props.style).children(name)
+      yield* expectParity(
+        (h) =>
+          Pagination(h, {
+            total: 20,
+            value: 10,
+            withEdges: true,
+            nextIcon: portIcon(h, "n"),
+            previousIcon: portIcon(h, "p"),
+            firstIcon: portIcon(h, "f"),
+            lastIcon: portIcon(h, "l"),
+            dotsIcon: portIcon(h, "d")
+          }),
+        m(MPagination, {
+          total: 20,
+          value: 10,
+          withEdges: true,
+          nextIcon: icon("n"),
+          previousIcon: icon("p"),
+          firstIcon: icon("f"),
+          lastIcon: icon("l"),
+          dotsIcon: icon("d")
+        })
+      )
+    }))
+
+  it.effect("getItemProps component: links", () =>
+    expectParity(
+      (h) => Pagination(h, { total: 3, value: 2, getItemProps: (page) => ({ component: "a", attrs: { href: `?page=${page}` } }) }),
+      m(MPagination, { total: 3, value: 2, getItemProps: (page: number) => ({ component: "a", href: `?page=${page}` }) })
+    ))
 
   it.effect("total 0", () => expectParity((h) => Pagination(h, { total: 0 }), m(MPagination, { total: 0 })))
 
@@ -82,16 +147,20 @@ describe("Pagination parity", () => {
     ))
 })
 
-const HarnessMessage = UiSchema.TaggedEnum({ ChangedPage: { page: Schema.Number } })
+const HarnessMessage = UiSchema.TaggedEnum({
+  ChangedPage: { page: Schema.Number },
+  PressedEdge: { edge: Schema.String }
+})
 
 const Harness = Html.component({
   name: "PaginationHarness",
-  model: Schema.Struct({ page: Schema.Number, log: Schema.Array(Schema.Number) }),
+  model: Schema.Struct({ page: Schema.Number, log: Schema.Array(Schema.Union([Schema.Number, Schema.String])) }),
   message: HarnessMessage
 }).make({
   init: () => ({ page: 5, log: [] }),
   update: {
-    ChangedPage: ($, { page }) => $.evolve({ page, log: (log) => [...log, page] })
+    ChangedPage: ($, { page }) => $.evolve({ page, log: (log) => [...log, page] }),
+    PressedEdge: ($, { edge }) => $.evolve({ log: (log) => [...log, edge] })
   },
   view: (h, model) =>
     h.div.children(
@@ -101,6 +170,10 @@ const Harness = Html.component({
         value: model.page,
         withEdges: true,
         onChange: (page) => HarnessMessage.ChangedPage({ page }),
+        onNextPage: HarnessMessage.PressedEdge({ edge: "N" }),
+        onPreviousPage: HarnessMessage.PressedEdge({ edge: "P" }),
+        onFirstPage: HarnessMessage.PressedEdge({ edge: "F" }),
+        onLastPage: HarnessMessage.PressedEdge({ edge: "L" }),
         getControlProps: (control) => ({ attrs: { "aria-label": control } })
       })
     )
@@ -109,24 +182,27 @@ const Harness = Html.component({
 const button = (name: string) => HtmlLocator.role("button", { name })
 const log = HtmlLocator.role("status")
 
-describe("Pagination behaviour", () => {
-  it.effect("pages, previous, next, first and last send the caller's message with the page", () =>
+it.layer(TestHost.layer(), { buildPerTest: true })("Pagination behaviour", (it) => {
+  it.effect("pages send onChange; edges send their own message, then onChange with the page", () =>
     Effect.gen(function*() {
-      const s = yield* HtmlScene.make(Harness, {})
-      s.expect(button("5")).toHaveAttribute("aria-current", "page")
-        .click(button("6"))
-        .expect(log).toHaveText("6")
-        .expect(button("6")).toHaveAttribute("data-active", "true")
-        .click(button("next"))
-        .expect(log).toHaveText("6,7")
-        .click(button("previous"))
-        .expect(log).toHaveText("6,7,6")
-        .click(button("last"))
-        .expect(log).toHaveText("6,7,6,10")
-        .expect(button("next")).toBeDisabled()
-        .expect(button("last")).toBeDisabled()
-        .click(button("first"))
-        .expect(log).toHaveText("6,7,6,10,1")
-        .expect(button("previous")).toBeDisabled()
+      const play = yield* HtmlPlay.make(Harness, {})
+      yield* play.expect(button("5")).toHaveAttribute("aria-current", "page")
+      yield* play.click(button("6"))
+      yield* play.expect(log).toHaveText("6")
+      yield* play.expect(button("6")).toHaveAttribute("data-active", "true")
+      yield* play.click(button("next"))
+      yield* play.expect(log).toHaveText("6,N,7")
+      yield* play.click(button("previous"))
+      yield* play.expect(log).toHaveText("6,N,7,P,6")
+      yield* play.click(button("last"))
+      yield* play.expect(log).toHaveText("6,N,7,P,6,L,10")
+      yield* play.expect(button("next")).toBeDisabled()
+      yield* play.expect(button("last")).toBeDisabled()
+      yield* play.click(button("first"))
+      yield* play.expect(log).toHaveText("6,N,7,P,6,L,10,F,1")
+      yield* play.expect(button("previous")).toBeDisabled()
+      // The active page asks for itself again, as Mantine's setPage does.
+      yield* play.click(button("1"))
+      yield* play.expect(log).toHaveText("6,N,7,P,6,L,10,F,1,1")
     }))
 })

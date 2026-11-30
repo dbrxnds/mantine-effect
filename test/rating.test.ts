@@ -1,11 +1,12 @@
-import { Rating as MRating } from "@mantine/core"
+import { DirectionProvider as MDirectionProvider, Rating as MRating } from "@mantine/core"
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
-import { describe, it } from "@effect/vitest"
+import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing"
+import { DirectionProvider } from "@effect/ui-kit"
+import { Locator, TestHost } from "@effect/ui/testing"
+import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
-import { Rating } from "../src/components/Rating.ts"
+import { Rating, ratingFromCoordinates, RatingStateMessage, TrackRatingPointer } from "../src/components/Rating.ts"
 import { expectParity, m } from "./parity.ts"
 
 const noop = () => {}
@@ -20,7 +21,9 @@ describe("Rating parity", () => {
     ["count size color", { value: 2, count: 8, size: "xl", color: "red" }],
     ["highlightSelectedOnly", { value: 3, highlightSelectedOnly: true }],
     ["symbol label", { value: 1, count: 2, getSymbolLabel: (v: number) => `${v} stars` }],
-    ["style props", { mt: "md", className: "extra", classNames: { label: "lbl" }, size: 30 }]
+    ["style props", { mt: "md", className: "extra", classNames: { label: "lbl" }, size: 30 }],
+    ["fractions 4 highlight", { value: 2.75, fractions: 4, count: 3, highlightSelectedOnly: true }],
+    ["variant theme color", { value: 2, color: "blue.3", variant: "x" }]
   ]
   for (const [name, props] of cases) {
     it.effect(name, () =>
@@ -52,36 +55,119 @@ describe("Rating parity", () => {
     ))
 })
 
-describe("Rating behaviour", () => {
-  const RatingMessage = UiSchema.TaggedEnum({ RatedRecipe: { stars: Schema.Number } })
-  const Recipe = Html.component({
-    name: "Recipe",
-    model: Schema.Struct({ stars: Schema.Number }),
-    message: RatingMessage
-  }).make({
-    init: () => ({ stars: 1 }),
-    update: (_, { stars }) => ({ stars }),
-    view: (h, model) =>
-      h.div.children(
-        Rating(h, { value: model.stars, onChange: (stars) => RatingMessage.RatedRecipe({ stars }) }),
-        h.output.children(String(model.stars))
-      )
+describe("Rating hover preview parity", () => {
+  // The preview is Model state; a given Model renders as Mantine renders that state.
+  it("ratingFromCoordinates is Mantine's getRatingFromCoordinates", () => {
+    const box = { left: 100, right: 200, width: 100 }
+    assert.strictEqual(ratingFromCoordinates(141, box, { count: 5, fractions: 1, rtl: false }), 3)
+    assert.strictEqual(ratingFromCoordinates(141, box, { count: 5, fractions: 2, rtl: false }), 2.5)
+    assert.strictEqual(ratingFromCoordinates(141, box, { count: 5, fractions: 1, rtl: true }), 3)
+    assert.strictEqual(ratingFromCoordinates(105, box, { count: 5, fractions: 1, rtl: true }), 5)
+    assert.strictEqual(ratingFromCoordinates(90, box, { count: 5, fractions: 4, rtl: false }), 0.25)
   })
+})
 
-  it.effect("clicking a star sends its value", () =>
+describe("Rating right-to-left parity", () => {
+  it.effect("clip paths follow DirectionProvider", () =>
+    expectParity(
+      (h) =>
+        DirectionProvider(h, {
+          props: { direction: "rtl" },
+          view: () => Rating(h, { id: "r", name: "stars", value: 1.5, fractions: 2, count: 2 })
+        }),
+      m(MDirectionProvider, { initialDirection: "rtl" }, m(MRating, { id: "r", name: "stars", value: 1.5, fractions: 2, count: 2, onChange: noop }))
+    ))
+})
+
+const RecipeMessage = UiSchema.TaggedEnum({
+  RatedRecipe: { stars: Schema.Number },
+  PreviewedRecipe: { stars: Schema.Number }
+})
+const Recipe = Html.component({
+  name: "Recipe",
+  props: Schema.Struct({ allowClear: Schema.Boolean, readOnly: Schema.Boolean }),
+  model: Schema.Struct({ stars: Schema.Number, preview: Schema.Number, picks: Schema.Number }),
+  message: RecipeMessage
+}).make({
+  init: () => ({ stars: 1, preview: -1, picks: 0 }),
+  update: ($, message) =>
+    RecipeMessage.match(message, {
+      RatedRecipe: ({ stars }) => $.evolve({ stars, picks: (n) => n + 1 }),
+      PreviewedRecipe: ({ stars }) => $.evolve({ preview: stars })
+    }),
+  view: (h, model) =>
+    h.div.children(
+      Rating(h, {
+        value: model.stars,
+        allowClear: h.props.allowClear,
+        readOnly: h.props.readOnly,
+        onChange: (stars) => RecipeMessage.RatedRecipe({ stars }),
+        onHover: (stars) => RecipeMessage.PreviewedRecipe({ stars })
+      }),
+      h.output.children(`${model.stars}/${model.preview}/${model.picks}`)
+    )
+})
+const output = Locator.tag("output")
+const radio = (name: string) => HtmlLocator.role("radio", { name })
+const root = Locator.attr("data-size", "sm")
+
+it.layer(TestHost.layer(), { buildPerTest: true })("Rating behaviour", (it) => {
+  it.effect("clicking a star sends its value, even the current one", () =>
     Effect.gen(function*() {
-      const s = yield* HtmlScene.make(Recipe, {})
-      // The star's <label for=…> is the visible symbol.
-      const radioId = s.get(HtmlLocator.role("radio", { name: "4" })).attrs?.id ?? ""
-      s.click(Locator.attr("for", radioId))
-        .expect(Locator.tag("output")).toHaveText("4")
-        .expect(HtmlLocator.role("radio", { name: "4" })).toBeChecked()
+      const play = yield* HtmlPlay.make(Recipe, { allowClear: false, readOnly: false })
+      yield* play.click(Locator.attr("for", /-3-0$/))
+      yield* play.expect(output).toHaveText("4/-1/1")
+      yield* play.expect(radio("4")).toBeChecked()
+      yield* play.keydown(radio("4"), " ")
+      yield* play.expect(output).toHaveText("4/-1/2")
     }))
 
-  it.effect("Space on a radio sends its value", () =>
+  it.effect("Space or Enter on a radio picks it; moving between radios previews", () =>
     Effect.gen(function*() {
-      const s = yield* HtmlScene.make(Recipe, {})
-      s.keydown(HtmlLocator.role("radio", { name: "2" }), " ")
-        .expect(Locator.tag("output")).toHaveText("2")
+      const play = yield* HtmlPlay.make(Recipe, { allowClear: false, readOnly: false })
+      yield* play.change(radio("3"), { checked: true })
+      yield* play.expect(radio("3")).toHaveAttribute("data-active", "true")
+      yield* play.expect(output).toHaveText("1/-1/0")
+      yield* play.keydown(radio("2"), "Enter")
+      yield* play.expect(output).toHaveText("2/-1/1")
+    }))
+
+  it.effect("the pointer previews the value under it, and leaving ends the preview", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(Recipe, { allowClear: false, readOnly: false })
+      yield* play.mounted(root, TrackRatingPointer, RatingStateMessage.EnteredPointer())
+      yield* play.mounted(root, TrackRatingPointer, RatingStateMessage.MovedPointer({ value: 3 }))
+      yield* play.expect(output).toHaveText("1/3/0")
+      // The symbols show the preview: three full stars, the third group active.
+      yield* play.expect(radio("3")).toHaveAttribute("data-active", "true")
+      yield* play.expect(Locator.and(Locator.className("mantine-Rating-symbolGroup"), Locator.attr("data-active"))).toHaveText("")
+      yield* play.mounted(root, TrackRatingPointer, RatingStateMessage.MovedPointer({ value: 3 }))
+      yield* play.expect(output).toHaveText("1/3/0")
+      yield* play.mounted(root, TrackRatingPointer, RatingStateMessage.LeftPointer())
+      yield* play.expect(output).toHaveText("1/-1/0")
+      yield* play.expect(radio("1")).toHaveAttribute("data-active", "true")
+    }))
+
+  it.effect("a tap picks the value under it", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(Recipe, { allowClear: false, readOnly: false })
+      yield* play.mounted(root, TrackRatingPointer, RatingStateMessage.TappedSymbol({ value: 5 }))
+      yield* play.expect(output).toHaveText("5/-1/1")
+    }))
+
+  it.effect("allowClear: picking the current value sends 0", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(Recipe, { allowClear: true, readOnly: false })
+      yield* play.keydown(radio("1"), " ")
+      yield* play.expect(output).toHaveText("0/-1/1")
+    }))
+
+  it.effect("readOnly draws no radios and ignores the pointer", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(Recipe, { allowClear: false, readOnly: true })
+      yield* play.expect(radio("1")).toBeAbsent()
+      yield* play.mounted(root, TrackRatingPointer, RatingStateMessage.MovedPointer({ value: 4 }))
+      yield* play.mounted(root, TrackRatingPointer, RatingStateMessage.TappedSymbol({ value: 4 }))
+      yield* play.expect(output).toHaveText("1/-1/0")
     }))
 })

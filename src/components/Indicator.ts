@@ -48,7 +48,12 @@ export interface IndicatorOptions<Msg> extends BoxProps, StylesApiProps<Indicato
   readonly inline?: boolean | undefined
   /** Indicator size in px or any CSS length. */
   readonly size?: number | string | undefined
-  readonly label?: View.Input<Msg> | undefined
+  /** Content of the indicator. A number above `maxValue` shows as `${maxValue}+`. */
+  readonly label?: View.Input<Msg> | number | undefined
+  /** Largest number `label` shows as is. */
+  readonly maxValue?: number | undefined
+  /** Shows the indicator when `label` is `0` or `"0"`. Defaults to `true`. */
+  readonly showZero?: boolean | undefined
   readonly radius?: MantineRadius | undefined
   /** Theme color key or any CSS color. Defaults to `theme.primaryColor`. */
   readonly color?: string | undefined
@@ -61,7 +66,7 @@ export interface IndicatorOptions<Msg> extends BoxProps, StylesApiProps<Indicato
   readonly autoContrast?: boolean | undefined
 }
 
-const defaultProps: Partial<IndicatorOptions<unknown>> = { position: "top-end", offset: 0 }
+const defaultProps: Partial<IndicatorOptions<unknown>> = { position: "top-end", offset: 0, showZero: true }
 
 /** Mantine's `getPositionVariables`. */
 export const getPositionVariables = (_position: IndicatorPosition = "top-end", offset: number | string = 0) => {
@@ -102,7 +107,7 @@ export const getPositionVariables = (_position: IndicatorPosition = "top-end", o
   return variables
 }
 
-export const indicatorVars = (theme: MantineTheme, props: IndicatorOptions<unknown>) => {
+export const indicatorVars = (theme: MantineTheme, props: IndicatorOptions<any>) => {
   const { color, position, offset, size, radius, zIndex, autoContrast } = props
   return {
     root: {
@@ -127,16 +132,21 @@ export const Indicator = <Msg>(h: Html.H<Msg>, options: IndicatorOptions<Msg> = 
     varsResolver: indicatorVars
   })
   const label = props.label
-  const hasLabel = label !== undefined && label !== null && label !== false && label !== ""
+  const shouldHideZero = !props.showZero && (label === 0 || label === "0")
+  const formattedLabel = props.maxValue !== undefined && typeof label === "number" && label > props.maxValue
+    ? `${props.maxValue}+`
+    : typeof label === "number"
+    ? String(label)
+    : label
   return applyBox(h.div, getStyles("root"), {
     size: props.size,
     mod: [{ inline: props.inline }, props.mod],
     box: props,
     theme: props.theme
   }).children(
-    !props.disabled &&
+    !props.disabled && !shouldHideZero &&
       styled(h.div, getStyles, "indicator", {
-        mod: { "with-label": hasLabel, "with-border": props.withBorder, processing: props.processing }
-      }).children(hasLabel && label)
+        mod: { "with-label": !!label, "with-border": props.withBorder, processing: props.processing }
+      }).children(formattedLabel)
   )
 }

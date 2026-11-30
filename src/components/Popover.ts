@@ -1,13 +1,17 @@
 /**
- * Popover — Mantine `Popover` (with `PopoverTarget` and `PopoverDropdown`)
- * on Effect UI, built on the `@effect/ui-kit` headless `Popover`.
+ * Popover — Mantine `Popover` (with `PopoverTarget`, `PopoverDropdown` and
+ * `PopoverContextMenu`) on Effect UI, built on the `@effect/ui-kit` headless
+ * `Popover`, and the floating helpers the other overlays share (the dropdown
+ * markup, Mantine's arrow, transitions around a kit popup, the hover engine
+ * of HoverCard and Tooltip, delay groups).
  *
  * Upstream: `@mantine/core/components/Popover`. Same dropdown DOM
  * (`dropdown > children + [arrow]`), classes, data attributes
- * (`data-position`, `data-fixed`) and CSS variables (`--popover-radius`,
- * `--popover-shadow`), so Mantine's CSS styles it unchanged. The kit owns the
- * ids, ARIA, focus, dismissal (Escape, outside press, focus leaving) and the
- * placement; the caller owns `opened`:
+ * (`data-position`, `data-fixed`), CSS variables (`--popover-radius`,
+ * `--popover-shadow`) and inline styles (transition styles, `z-index`,
+ * `width`, the arrow's), so Mantine's CSS styles it unchanged. The kit owns
+ * the ids, ARIA, focus (trap, return), dismissal (Escape, outside press)
+ * and the placement; the caller owns `opened`:
  *
  *   Popover(h, {
  *     opened: model.filters,
@@ -20,46 +24,51 @@
  *     ]
  *   })
  *
- * `PopoverTarget` takes the target's builder (a `<button>`, as the kit's
- * trigger requires) and returns it with the trigger applied. A press on it
- * asks to toggle: Mantine's controlled popover leaves the toggle to the
- * caller's own `onClick`, here it comes back through `onChange`/`onOpen`/
- * `onClose`. `PopoverDropdown` returns the dropdown: `.children(...)` lands
- * in it, before the arrow, as Mantine's `children`.
+ * `PopoverTarget` takes the target's builder (any element) and returns it
+ * with Mantine's target attributes (`id`, `aria-haspopup`, `aria-expanded`,
+ * `aria-controls`). A press on it asks to toggle through `onChange`.
+ * `PopoverDropdown` returns the dropdown: `.children(...)` lands in it,
+ * before the arrow, as Mantine's `children`. `PopoverContextMenu` opens the
+ * dropdown at the pointer on a right click or a long press.
  *
- * Requests: `onChange(opened)` wins when given; otherwise `onOpen`/`onClose`.
- * `onDismiss` replaces `onClose` for an Escape or an outside press, as
- * Mantine calls both. `closeOnEscape: false` and `closeOnClickOutside: false`
- * drop those requests.
+ * Callbacks, as Mantine's controlled popover: `onChange(opened)` is the
+ * request (target press, Escape, outside press); Escape and an outside
+ * press send `onDismiss` instead when it's given (one event, one message:
+ * Mantine calls both); `onOpen`/`onClose` report that `opened` changed. `closeOnEscape: false` and `closeOnClickOutside: false` drop
+ * those requests. `transitionProps` (`transition`, `duration`,
+ * `exitDuration`, `timingFunction`, `enterDelay`, `exitDelay`, and the
+ * `onEnter`/`onEntered`/`onExit`/`onExited` messages), `keepMounted` and
+ * `keepMountedMode` are Mantine's: the dropdown animates in and out with
+ * the headless `Transition`, and the kit keeps the popup shown through the
+ * exit (`holdExit`).
  *
  * Declared divergences:
- * - No portal and no Floating UI: the dropdown sits in the kit's top-layer
- *   portal, inside the kit's positioner (`position: absolute`, `left`/`top`
- *   written by the kit's `Positioning`), so Mantine's inline `top`, `left`
- *   and `z-index` aren't written, and the dropdown gets `position: relative`
- *   inline so the positioner takes its size (Mantine's CSS makes it
- *   `absolute`). Floating UI `middlewares` map to the kit's collision
- *   avoidance (flip + shift, always on); `hideDetached` to the kit's
- *   `data-anchor-hidden`. `width: "target"` is `var(--anchor-width)`.
- * - The dropdown stays in the page while closed, inside the kit's hidden
- *   portal (Mantine removes it unless `keepMounted`), so `PopoverDropdown`
- *   can return a builder.
- * - No `Transition`: the dropdown shows in its end state.
- * - The kit writes its own ids, `aria-*`, `data-open`/`data-closed`,
- *   `data-side`/`data-align`, and puts focus in the dropdown only with
- *   `trapFocus` (kit `initialFocus`), as Mantine. `returnFocus` is the kit's
- *   `finalFocus`.
- * - The target must be a `<button>` (kit trigger), not any element; the kit
- *   gives it `type="button"`.
- * - What `children` returns is wrapped in a `display: contents` `<div>` (a
- *   kit view returns one node); `withOverlay` draws its overlay there too.
- * - `withRoles: false`, `clickOutsideEvents`, `portalProps`, `positionDependencies`,
- *   `onPositionChange` and `preventPositionChangeWhenVisible` aren't ported.
+ * - State ownership (1): the caller owns `opened`; `defaultOpened` isn't
+ *   ported.
+ * - Composition (2): the target and the dropdown are parts of a context
+ *   handed to `children`; what `children` returns is wrapped in a
+ *   `display: contents` `<div>` (a kit view returns one node).
+ * - Top layer (3): no portal and no Floating UI. The dropdown sits in the
+ *   kit's portal and positioner (`popover="manual"`, placed by the kit's
+ *   `Positioning`), so Mantine's inline `top`/`left` aren't written and the
+ *   dropdown gets `position: relative` inline so the positioner takes its
+ *   size (Mantine's CSS makes it `absolute` against the page).
+ *   `withinPortal`/`portalProps` don't exist. Floating UI `middlewares` map
+ *   to the kit's collision avoidance (`flip` → flip the side, `shift` →
+ *   shift along the edge, `size` → `max-width`/`max-height` from the kit's
+ *   `--available-*`); `inline` and `preventPositionChangeWhenVisible` have
+ *   no kit equivalent. `width: "target"` is `var(--anchor-width)`.
+ *   `hideDetached` hides the dropdown while the kit reports
+ *   `data-anchor-hidden`. Outside presses are the kit's
+ *   (`clickOutsideEvents`/`clickOutsideCapture` don't exist), and the kit
+ *   writes its own ids and ARIA on the dropdown (`withRoles: false` can't
+ *   remove them).
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
-import { Popover as KitPopover } from "@effect/ui-kit"
-import { OverlayClasses, PopoverClasses } from "../core/classes.ts"
+import { Command, Mount, Subscription, UiSchema, View } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Dismissal, Popover as KitPopover, Positioning } from "@effect/ui-kit"
+import { Duration, Effect, Schema, Stream } from "effect"
+import { PopoverClasses } from "../core/classes.ts"
 import {
   applyBox,
   type BoxProps,
@@ -71,14 +80,22 @@ import {
   useProps
 } from "../core/styles.ts"
 import type { MantineTheme } from "../core/theme.ts"
+import { getTransitionStyles, type MantineTransition } from "../core/transitionStyles.ts"
 import { getRadius, getShadow, type MantineRadius, type MantineShadow, rem } from "../core/units.ts"
+import { getDefaultZIndex } from "../core/zIndex.ts"
+import { Overlay, type OverlayOptions } from "./Overlay.ts"
+import { Transition, TransitionStatusSchema } from "./Transition.ts"
 
 export type PopoverSelector = "dropdown" | "arrow" | "overlay"
 
 export type FloatingSide = "top" | "right" | "bottom" | "left"
 export type FloatingPosition = FloatingSide | `${FloatingSide}-${"start" | "end"}`
-export type ArrowPosition = "center" | "side"
-export type PopoverWidth = "target" | number | (string & {})
+export type ArrowPosition = "center" | "side" | "merge"
+export type PopoverWidth = "target" | number | (string & {}) | null
+
+// ---------------------------------------------------------------------------
+// Placement and arrow helpers
+// ---------------------------------------------------------------------------
 
 /** Mantine's `FloatingPosition` as the kit's `side` and `align`. */
 export const toPlacement = (position: FloatingPosition | undefined, fallback: FloatingSide) => {
@@ -95,6 +112,54 @@ export const toPosition = (side: string, align: string): string => {
 /** The reset a kit positioner that is itself a popover needs (the browser styles `[popover]`). */
 export const popoverReset = "border:0;padding:0;background:transparent;color:inherit;overflow:visible"
 
+/** Floating UI's `offset`: the gap, or the gap and the move along the edge. */
+export interface FloatingAxesOffsets {
+  readonly mainAxis?: number | undefined
+  readonly crossAxis?: number | undefined
+  readonly alignmentAxis?: number | null | undefined
+}
+
+/** Mantine's `middlewares`, as far as the kit's collision avoidance has them. */
+export interface FloatingMiddlewares {
+  readonly shift?: boolean | { readonly padding?: number | undefined } | undefined
+  readonly flip?: boolean | { readonly padding?: number | undefined } | undefined
+  /** Accepted for API parity: the kit places against the anchor's box. */
+  readonly inline?: boolean | undefined
+  /** Limits the dropdown to the space the kit measures (`--available-width`/`--available-height`). */
+  readonly size?: boolean | undefined
+}
+
+/** Maps Mantine's `offset` and `middlewares` to the kit's positioning props. */
+export const toPositioning = (options: {
+  readonly offset: number | FloatingAxesOffsets | undefined
+  readonly withArrow?: boolean | undefined
+  readonly arrowSize: number
+  readonly middlewares?: FloatingMiddlewares | undefined
+  /** Floating UI `shift`'s padding: 5 in Popover, 8 in Tooltip. */
+  readonly shiftPadding: number
+}) => {
+  const { offset, middlewares } = options
+  const main = typeof offset === "number" ? offset : offset?.mainAxis ?? 0
+  const cross = typeof offset === "number" ? 0 : offset?.alignmentAxis ?? offset?.crossAxis ?? 0
+  const flip = middlewares?.flip ?? true
+  const shift = middlewares?.shift ?? true
+  const padding = (typeof shift === "object" ? shift.padding : undefined) ??
+    (typeof flip === "object" ? flip.padding : undefined) ?? options.shiftPadding
+  return {
+    sideOffset: main + (options.withArrow && typeof offset === "number" ? options.arrowSize / 2 : 0),
+    alignOffset: cross,
+    collisionPadding: padding,
+    collisionAvoidance: {
+      side: flip === false ? "none" : "flip",
+      align: shift === false ? "none" : "shift",
+      fallbackAxisSide: "none"
+    }
+  } as const
+}
+
+/** React's inline number: `px`, with a bare `0`. */
+const px = (value: number) => (value === 0 ? "0" : `${value}px`)
+
 const arrowBorder: Record<FloatingSide, Html.Style> = {
   left: { borderLeftColor: "transparent", borderBottomColor: "transparent", clipPath: "polygon(100% 0, 0 0, 100% 100%)" },
   right: { borderRightColor: "transparent", borderTopColor: "transparent", clipPath: "polygon(0 100%, 0 0, 100% 100%)" },
@@ -109,10 +174,46 @@ const radiusBySide: Record<FloatingSide, string> = {
 }
 const outerSide: Record<FloatingSide, FloatingSide> = { left: "right", right: "left", top: "bottom", bottom: "top" }
 
+/** Mantine's `getMergeArrowStyles` (left to right). */
+const mergeArrowStyle = (side: FloatingSide, align: "start" | "end", arrowSize: number): Html.Style => {
+  const base = { width: px(arrowSize), height: px(arrowSize), position: "absolute" }
+  const start = align === "start"
+  if (side === "bottom") {
+    return {
+      ...base,
+      top: px(-arrowSize),
+      [start ? "left" : "right"]: "0",
+      clipPath: start ? "polygon(0% 0%, 0% 100%, 100% 100%)" : "polygon(100% 0%, 0% 100%, 100% 100%)"
+    } as Html.Style
+  }
+  if (side === "top") {
+    return {
+      ...base,
+      bottom: px(-arrowSize),
+      [start ? "left" : "right"]: "0",
+      clipPath: start ? "polygon(0% 0%, 100% 0%, 0% 100%)" : "polygon(0% 0%, 100% 0%, 100% 100%)"
+    } as Html.Style
+  }
+  if (side === "left") {
+    return {
+      ...base,
+      right: px(-arrowSize),
+      [start ? "top" : "bottom"]: "0",
+      clipPath: start ? "polygon(0% 0%, 100% 0%, 0% 100%)" : "polygon(0% 0%, 0% 100%, 100% 100%)"
+    } as Html.Style
+  }
+  return {
+    ...base,
+    left: px(-arrowSize),
+    [start ? "top" : "bottom"]: "0",
+    clipPath: start ? "polygon(0% 0%, 100% 0%, 100% 100%)" : "polygon(100% 0%, 0% 100%, 100% 100%)"
+  } as Html.Style
+}
+
 /**
  * Mantine's `getArrowPositionStyles`, for the side the kit resolved. The
  * centred arrow's offset along the edge is the kit's (`left`/`top` from its
- * `arrow` part); `start`/`end` keep Mantine's `arrowOffset`.
+ * measurement); `start`/`end` keep Mantine's `arrowOffset`.
  */
 export const arrowStyle = (options: {
   readonly side: string
@@ -122,34 +223,152 @@ export const arrowStyle = (options: {
   readonly arrowRadius: number
   readonly arrowPosition: ArrowPosition
 }): Html.Style => {
-  const side = (toPosition(options.side, "center") as FloatingSide)
+  const side = toPosition(options.side, "center") as FloatingSide
   const { arrowSize, arrowOffset, arrowRadius, arrowPosition, align } = options
+  if (arrowPosition === "merge" && align !== "center") {
+    return mergeArrowStyle(side, align as "start" | "end", arrowSize)
+  }
   const along: Record<string, string> = {}
   if (align !== "center" && arrowPosition !== "center") {
     const vertical = side === "left" || side === "right"
     const key = vertical ? (align === "end" ? "bottom" : "top") : (align === "end" ? "right" : "left")
-    along[key] = `${arrowOffset}px`
+    along[key] = px(arrowOffset)
   }
   return {
-    width: `${arrowSize}px`,
-    height: `${arrowSize}px`,
+    width: px(arrowSize),
+    height: px(arrowSize),
     transform: "rotate(45deg)",
     position: "absolute",
-    [radiusBySide[side]]: `${arrowRadius}px`,
+    [radiusBySide[side]]: px(arrowRadius),
     ...along,
-    [outerSide[side]]: `${-arrowSize / 2}px`,
+    [outerSide[side]]: px(-arrowSize / 2),
     ...arrowBorder[side]
   } as Html.Style
 }
+
+/** Mantine's `getArrowMergeDropdownStyles`: the dropdown's corner the merged arrow replaces. */
+export const mergeDropdownStyle = (side: string, align: string): Html.Style | undefined => {
+  if (align === "center") return undefined
+  const physical = toPosition(side, "center")
+  const start = align === "start"
+  if (physical === "bottom") return start ? { borderTopLeftRadius: "0" } : { borderTopRightRadius: "0" }
+  if (physical === "top") return start ? { borderBottomLeftRadius: "0" } : { borderBottomRightRadius: "0" }
+  if (physical === "left") return start ? { borderTopRightRadius: "0" } : { borderBottomRightRadius: "0" }
+  return start ? { borderTopLeftRadius: "0" } : { borderBottomLeftRadius: "0" }
+}
+
+/** The kit's centred-arrow offset (`left`/`top` from its measurement) as a style object. */
+const kitArrowOffset = (side: string): Record<string, string> => {
+  const out: Record<string, string> = {}
+  for (const declaration of Positioning.arrowStyle(side as Positioning.Side).split(";")) {
+    const [name, value] = declaration.split(":")
+    if (name && value && name !== "position") out[name] = value
+  }
+  return out
+}
+
+
+// ---------------------------------------------------------------------------
+// Transitions around a kit popup
+// ---------------------------------------------------------------------------
+
+/** Mantine's `transitionProps`, with its callbacks as messages. */
+export interface TransitionOverride<Msg> {
+  readonly transition?: MantineTransition | (string & {}) | undefined
+  readonly duration?: number | undefined
+  readonly exitDuration?: number | undefined
+  readonly timingFunction?: string | undefined
+  readonly enterDelay?: number | undefined
+  readonly exitDelay?: number | undefined
+  readonly keepMounted?: boolean | undefined
+  readonly keepMountedMode?: "activity" | "display-none" | undefined
+  readonly onEnter?: Msg | undefined
+  readonly onEntered?: Msg | undefined
+  readonly onExit?: Msg | undefined
+  readonly onExited?: Msg | undefined
+}
+
+/** What a transitioned element needs: whether to draw it, its styles, and whether the kit holds the exit. */
+export interface TransitionState {
+  readonly status: typeof TransitionStatusSchema.Type
+  /** Draw the element. */
+  readonly render: boolean
+  /** Inline styles for the element Mantine animates. */
+  readonly styles: Html.Style
+  /** The popup is closed but its exit still runs: the kit's `holdExit`. */
+  readonly hold: boolean
+}
+
+/**
+ * Mantine's `Transition` around a kit popup: the headless `Transition`
+ * with `mounted`, and a closure that draws the popup from its state. The
+ * popup's first open frame shows the "out" styles (the kit shows the popup
+ * as soon as `open` is true, a frame before the Transition reports), and
+ * `hold` keeps the kit's popup shown until the exit ends.
+ */
+export const withTransition = <Msg, V>(
+  h: Html.H<Msg>,
+  config: TransitionOverride<Msg> & {
+    readonly key: string
+    readonly mounted: boolean
+    readonly duration: number
+    readonly transition: MantineTransition | (string & {})
+    readonly view: (state: TransitionState) => V
+  }
+): V => {
+  const duration = config.duration
+  const timingFunction = config.timingFunction ?? "ease"
+  return Transition(h, {
+    key: config.key,
+    props: {
+      mounted: config.mounted,
+      transition: config.transition as string,
+      duration,
+      ...(config.exitDuration === undefined ? {} : { exitDuration: config.exitDuration }),
+      timingFunction,
+      ...(config.enterDelay === undefined ? {} : { enterDelay: config.enterDelay }),
+      ...(config.exitDelay === undefined ? {} : { exitDelay: config.exitDelay }),
+      keepMounted: config.keepMounted === true,
+      ...(config.keepMountedMode === undefined ? {} : { keepMountedMode: config.keepMountedMode })
+    },
+    onEmit: {
+      StartedEnter: () => config.onEnter,
+      Entered: () => config.onEntered,
+      StartedExit: () => config.onExit,
+      Exited: () => config.onExited
+    },
+    view: (transition) => {
+      const exited = transition.status === "exited"
+      const starting = config.mounted && exited && config.enterDelay === undefined
+      const styles = starting
+        ? duration > 0
+          ? getTransitionStyles({ transition: config.transition, state: "pre-entering", duration, timingFunction })
+          : {}
+        : transition.styles
+      return config.view({
+        status: transition.status,
+        render: starting || transition.shouldRender,
+        styles,
+        hold: !config.mounted && !exited
+      }) as any
+    }
+  }) as unknown as V
+}
+
+// ---------------------------------------------------------------------------
+// The dropdown markup
+// ---------------------------------------------------------------------------
 
 /** What a dropdown needs from the kit component under it (Popover, Menu, Combobox…). */
 export interface FloatingParts {
   readonly side: string
   readonly align: string
-  /** Wraps the dropdown in the kit's portal/positioner. */
-  readonly wrap: <B>(popup: B) => any
+  /** Wraps the dropdown (or nothing, while it isn't drawn) in the kit's portal/positioner. */
+  readonly wrap: (popup: any) => any
   readonly popup: <B>(element: B) => B
   readonly arrow?: (<B>(element: B) => B) | undefined
+  /** The arrow's id, for a positioner the port draws itself (the kit measures the arrow by id). */
+  readonly arrowId?: string | undefined
 }
 
 /** Options every Mantine popover-based dropdown resolves. */
@@ -164,9 +383,17 @@ export interface DropdownConfig {
   readonly arrowOffset: number
   readonly arrowRadius: number
   readonly arrowPosition: ArrowPosition
+  /** Mantine's inline `z-index`. */
+  readonly zIndex?: number | string | undefined
+  /** `middlewares.size`: `max-width`/`max-height` from the kit's measurement. */
+  readonly size?: boolean | undefined
+  /** The transition's state; left out, the dropdown is drawn in its end state. */
+  readonly transition?: TransitionState | undefined
 }
 
 export interface DropdownOptions extends BoxProps {
+  /** The dropdown's own `variant` (`data-variant`), as `PopoverDropdown`'s. */
+  readonly variant?: string | undefined
   readonly className?: string | undefined
   readonly style?: Html.Style | undefined
 }
@@ -187,16 +414,31 @@ export const floatingDropdown = <Msg>(
   } = {}
 ) => {
   const styles = config.getStyles("dropdown", { className: options.className, style: options.style })
-  const width = config.width === "target" ? "var(--anchor-width)" : rem(config.width ?? "max-content")
+  const width = config.width === "target"
+    ? "var(--anchor-width)"
+    : config.width === null
+    ? undefined
+    : rem(config.width ?? "max-content")
+  const merge = config.withArrow && config.arrowPosition === "merge"
+    ? mergeDropdownStyle(kit.side, kit.align)
+    : undefined
   const dropdown = applyBox(
     h.div,
     {
       ...styles,
       className: options.extraClassName ? `${styles.className} ${options.extraClassName}` : styles.className,
-      style: { ...styles.style, position: "relative", width }
+      style: {
+        ...(config.transition?.styles as Record<string, string> | undefined),
+        ...(merge as Record<string, string> | undefined),
+        ...(config.zIndex === undefined ? {} : { zIndex: String(config.zIndex) }),
+        ...(width === undefined ? {} : { width }),
+        ...(config.size ? { maxWidth: "var(--available-width)", maxHeight: "var(--available-height)" } : {}),
+        ...styles.style,
+        position: "relative"
+      }
     },
     {
-      variant: config.variant,
+      variant: options.variant,
       mod: [{ position: toPosition(kit.side, kit.align), fixed: config.floatingStrategy === "fixed" }, options.mod],
       box: options,
       theme: config.theme,
@@ -206,14 +448,495 @@ export const floatingDropdown = <Msg>(
   const arrowStyles = config.getStyles("arrow")
   const centred = kit.align === "center" || config.arrowPosition === "center"
   const arrow = () => {
+    const merged = config.arrowPosition === "merge" && kit.align !== "center"
     const element = applyBox(h.div, {
       ...arrowStyles,
-      style: { ...arrowStyles.style, ...arrowStyle({ ...config, side: kit.side, align: kit.align }) as Record<string, string> }
+      style: {
+        ...arrowStyles.style,
+        ...arrowStyle({ ...config, side: kit.side, align: kit.align }) as Record<string, string>,
+        ...(centred && !merged && kit.arrow === undefined && kit.arrowId !== undefined ? kitArrowOffset(kit.side) : {})
+      }
     }, { theme: config.theme })
-    return centred && kit.arrow ? kit.arrow(element) : element
+    return centred && !merged && kit.arrow
+      ? kit.arrow(element)
+      : kit.arrowId === undefined
+      ? element
+      : element.attrs({ id: kit.arrowId, "aria-hidden": "true" })
   }
-  return kit.popup(dropdown).forward((node: any) => kit.wrap(config.withArrow ? node.children(arrow()) : node))
+  const render = config.transition?.render ?? true
+  return kit.popup(dropdown).forward((node: any) => kit.wrap(render ? (config.withArrow ? node.children(arrow()) : node) : undefined))
 }
+
+// ---------------------------------------------------------------------------
+// A watcher: reports when a value it's given changes (Mantine's useDidUpdate)
+// ---------------------------------------------------------------------------
+
+const WatchMessage = UiSchema.TaggedEnum({ ObservedValue: { value: Schema.String } })
+const WatchEvents = UiSchema.TaggedEnum({ Changed: { value: Schema.String } })
+
+/**
+ * Reports each change of `value` after the first one it sees, as Mantine's
+ * `useDidUpdate` effects do (`onOpen`/`onClose`, `onPositionChange`).
+ */
+export const ValueWatch = Html.component({
+  name: "ValueWatch",
+  props: Schema.Struct({ value: Schema.String }),
+  model: Schema.Struct({ seen: Schema.NullOr(Schema.String) }),
+  message: WatchMessage,
+  events: WatchEvents,
+  restore: false
+}).make({
+  init: ({ props }) => ({ seen: props.value }),
+  update: ($, { value }) =>
+    $.model.seen === value ? $.model : $.evolve({ seen: value }).emit(WatchEvents.Changed({ value })),
+  subscriptions: ({ props }) => [
+    Subscription.make("value", props.value, (value: string) => Stream.make(WatchMessage.ObservedValue({ value })))
+  ],
+  parts: () => ({})
+})
+
+// ---------------------------------------------------------------------------
+// Delay groups (Floating UI's FloatingDelayGroup, for Tooltip.Group and HoverCard.Group)
+// ---------------------------------------------------------------------------
+
+const DelayGroupMessage = UiSchema.TaggedEnum({ ChangedOpenMembers: { ids: Schema.Array(Schema.String) } })
+
+/**
+ * Floating UI's `FloatingDelayGroup`: members share its `openDelay` and
+ * `closeDelay`, and while one is open, another opens at once and the first
+ * one closes.
+ */
+export const FloatingDelayGroup = Html.component({
+  name: "FloatingDelayGroup",
+  props: Schema.Struct({ openDelay: Schema.optional(Schema.Number), closeDelay: Schema.optional(Schema.Number) }),
+  model: Schema.Struct({ open: Schema.Array(Schema.String), currentId: Schema.NullOr(Schema.String) }),
+  message: DelayGroupMessage,
+  shares: {
+    value: ({ model, props }) => ({
+      currentId: model.currentId,
+      openDelay: props.openDelay ?? 0,
+      closeDelay: props.closeDelay ?? 0
+    }),
+    schema: Schema.Struct({ currentId: Schema.NullOr(Schema.String), openDelay: Schema.Number, closeDelay: Schema.Number }),
+    collects: {
+      schema: Schema.NullOr(Schema.String),
+      onChange: (collected) =>
+        DelayGroupMessage.ChangedOpenMembers({ ids: collected.filter((id): id is string => id !== null) })
+    }
+  },
+  restore: false
+}).make({
+  init: () => ({ open: [], currentId: null }),
+  update: ($, { ids }) => {
+    const opened = ids.filter((id) => !$.model.open.includes(id))
+    const currentId = opened[opened.length - 1] ??
+      ($.model.currentId !== null && ids.includes($.model.currentId) ? $.model.currentId : ids[ids.length - 1] ?? null)
+    return $.evolve({ open: ids, currentId })
+  }
+})
+
+// ---------------------------------------------------------------------------
+// The hover engine of HoverCard and Tooltip (Floating UI's useHover,
+// useFocus, useDismiss, useDelayGroup and positioning)
+// ---------------------------------------------------------------------------
+
+const PointSchema = Schema.Struct({ x: Schema.Number, y: Schema.Number })
+
+export const FloatingHoverProps = Schema.Struct({
+  /** The target's id (the engine anchors to it), from the consumer's `h.id`; the floating element is `${id}-dropdown`. */
+  id: Schema.String,
+  /** Forces the open state (Mantine's controlled `opened`); left out, the engine owns it. */
+  opened: Schema.optional(Schema.Boolean),
+  /** A seed: the engine starts open (Mantine's `initiallyOpened`). */
+  initiallyOpened: Schema.optional(Schema.Boolean),
+  disabled: Schema.optional(Schema.Boolean),
+  /** Opens on hover (`events.hover`), `true` by default. */
+  hover: Schema.optional(Schema.Boolean),
+  /** Opens on keyboard focus (`events.focus`). */
+  focus: Schema.optional(Schema.Boolean),
+  /** Touch hovers count (`events.touch`). */
+  touch: Schema.optional(Schema.Boolean),
+  openDelay: Schema.optional(Schema.Number),
+  closeDelay: Schema.optional(Schema.Number),
+  /** The pointer on the floating element keeps it open. */
+  hoverableFloating: Schema.optional(Schema.Boolean),
+  closeOnEscape: Schema.optional(Schema.Boolean),
+  closeOnClickOutside: Schema.optional(Schema.Boolean),
+  /** Tooltip.Floating: placed at the pointer, which moves it. */
+  followPointer: Schema.optional(Schema.Boolean),
+  /** The positioner's `pointer-events: none` (a tooltip that isn't interactive). */
+  passThrough: Schema.optional(Schema.Boolean),
+  /** Draws the transition at all (Tooltip.Floating has none). */
+  transitionName: Schema.optional(Schema.String),
+  duration: Schema.optional(Schema.Number),
+  exitDuration: Schema.optional(Schema.Number),
+  timingFunction: Schema.optional(Schema.String),
+  enterDelay: Schema.optional(Schema.Number),
+  exitDelay: Schema.optional(Schema.Number),
+  keepMounted: Schema.optional(Schema.Boolean),
+  /** The duration while another member of a delay group takes over (Tooltip's 10ms). */
+  groupPhaseDuration: Schema.optional(Schema.Number),
+  ...Positioning.PositionerFields
+})
+export type FloatingHoverProps = typeof FloatingHoverProps.Type
+
+const FloatingHoverModel = Schema.Struct({
+  open: Schema.Boolean,
+  onTarget: Schema.Boolean,
+  onFloating: Schema.Boolean,
+  run: Schema.Number,
+  placement: Schema.NullOr(Positioning.Placement),
+  point: Schema.NullOr(PointSchema)
+})
+
+const FloatingHoverMessage = UiSchema.TaggedEnum({
+  EnteredTarget: { pointerType: Schema.String, x: Schema.Number, y: Schema.Number },
+  LeftTarget: { pointerType: Schema.String },
+  MovedOverTarget: { x: Schema.Number, y: Schema.Number },
+  EnteredFloating: {},
+  LeftFloating: {},
+  FocusedTarget: { visible: Schema.Boolean },
+  BlurredTarget: {},
+  CompletedWaitBeforeOpening: { run: Schema.Number },
+  CompletedWaitBeforeClosing: { run: Schema.Number },
+  ChangedPlacement: { placement: Positioning.Placement },
+  RequestedDismissFloating: { request: Dismissal.Request },
+  ChangedGroup: { currentId: Schema.NullOr(Schema.String) },
+  StartedEnterTransition: {},
+  EnteredTransition: {},
+  StartedExitTransition: {},
+  ExitedTransition: {}
+})
+type FloatingHoverMessage = typeof FloatingHoverMessage.Type
+
+/**
+ * What the hover engine reports: it opened or closed (`Opened`/`Closed`,
+ * Mantine's `onOpen`/`onClose`), a close came from Escape or an outside
+ * press (`Dismissed`, Mantine's `onDismiss`), the transition's callbacks,
+ * and placement changes (`onPositionChange`).
+ */
+export const FloatingHoverEvents = UiSchema.TaggedEnum({
+  Opened: {},
+  Closed: {},
+  Dismissed: {},
+  StartedEnter: {},
+  Entered: {},
+  StartedExit: {},
+  Exited: {},
+  ChangedPosition: { position: Schema.String }
+})
+export type FloatingHoverEvents = typeof FloatingHoverEvents.Type
+
+const WaitBeforeOpening = Command.make(
+  "WaitBeforeOpening",
+  { args: { run: Schema.Number, delay: Schema.Number }, mode: "switch" },
+  ({ delay, run }) =>
+    Effect.as(Effect.sleep(Duration.millis(delay)), FloatingHoverMessage.CompletedWaitBeforeOpening({ run }))
+)
+
+const WaitBeforeClosing = Command.make(
+  "WaitBeforeClosing",
+  { args: { run: Schema.Number, delay: Schema.Number }, mode: "switch" },
+  ({ delay, run }) =>
+    Effect.as(Effect.sleep(Duration.millis(delay)), FloatingHoverMessage.CompletedWaitBeforeClosing({ run }))
+)
+
+const FloatingReport = Schema.Union([
+  Schema.TaggedStruct("Placement", { placement: Positioning.Placement }),
+  Schema.TaggedStruct("Dismiss", { request: Dismissal.Request })
+])
+type FloatingReport = typeof FloatingReport.Type
+
+/** Places the positioner (kit `Positioning`) and joins the kit's dismissal stack. */
+export const TrackFloating = Mount.makeStream(
+  "TrackFloating",
+  {
+    args: Schema.Struct({
+      position: Positioning.TrackPositionArgs,
+      dismissal: Schema.NullOr(Dismissal.TrackDismissalArgs)
+    })
+  },
+  (node: HTMLElement, args, changes) => {
+    const placed: Stream.Stream<FloatingReport> = Positioning.trackPosition(
+      node,
+      args.position,
+      Stream.map(changes, (next) => next.position)
+    ).pipe(Stream.map((placement) => ({ _tag: "Placement" as const, placement })))
+    if (args.dismissal === null) return placed
+    const dismissed: Stream.Stream<FloatingReport> = Dismissal.trackDismissal(node, args.dismissal).pipe(
+      Stream.map((request) => ({ _tag: "Dismiss" as const, request }))
+    )
+    return Stream.merge(placed, dismissed)
+  }
+)
+
+type FloatingHoverUpdate = {
+  readonly props: FloatingHoverProps
+  readonly model: typeof FloatingHoverModel.Type
+  readonly reads: { readonly group?: { readonly currentId: string | null; readonly openDelay: number; readonly closeDelay: number } | undefined }
+}
+
+const shownOf = (props: FloatingHoverProps, model: typeof FloatingHoverModel.Type) =>
+  props.disabled !== true && (props.opened ?? model.open)
+
+const delaysOf = ($: FloatingHoverUpdate) => {
+  const group = $.reads.group
+  if (group === undefined) return { open: $.props.openDelay ?? 0, close: $.props.closeDelay ?? 0 }
+  // Floating UI's instant phase: another member is open.
+  if (group.currentId !== null && group.currentId !== $.props.id) return { open: 0, close: group.closeDelay }
+  return { open: group.openDelay, close: group.closeDelay }
+}
+
+/**
+ * The hover engine of HoverCard and Tooltip: Floating UI's `useHover`
+ * (`openDelay`, `closeDelay`, `mouseOnly`, the floating element keeping it
+ * open), `useFocus` (keyboard focus only), `useDismiss` (Escape, outside
+ * press), `useDelayGroup` (a `FloatingDelayGroup` above) and the placement
+ * (kit `Positioning`), with Mantine's `Transition` as a child. It owns the
+ * open state, as Mantine's uncontrolled HoverCard and Tooltip do; `opened`
+ * forces it.
+ */
+export const FloatingHover = Html.component({
+  name: "FloatingHover",
+  props: FloatingHoverProps,
+  model: FloatingHoverModel,
+  message: FloatingHoverMessage,
+  events: FloatingHoverEvents,
+  reads: {
+    group: {
+      owner: FloatingDelayGroup,
+      optional: true,
+      report: (model, props) => (shownOf(props, model) ? props.id : null),
+      onChange: (value) => FloatingHoverMessage.ChangedGroup({ currentId: value.currentId })
+    }
+  },
+  restore: false
+}).make({
+  init: ({ props }) => ({
+    open: props.initiallyOpened === true,
+    onTarget: false,
+    onFloating: false,
+    run: 0,
+    placement: null,
+    point: null
+  }),
+  update: ($, message: FloatingHoverMessage) => {
+    const shown = shownOf($.props, $.model)
+    const forced = $.props.opened !== undefined
+    const setOpen = (step: any, open: boolean, dismissed = false) => {
+      if (forced || $.props.disabled === true || $.model.open === open) return step
+      const next = step.evolve({ open }).emit(open ? FloatingHoverEvents.Opened() : FloatingHoverEvents.Closed())
+      return dismissed ? next.emit(FloatingHoverEvents.Dismissed()) : next
+    }
+    const closeLater = (step: any, delay: number) => {
+      const run = $.model.run + 1
+      return step.evolve({ run }).run(WaitBeforeClosing.make({ run, delay }))
+    }
+    return FloatingHoverMessage.match(message, {
+      EnteredTarget: ({ pointerType, x, y }) => {
+        if ($.props.hover === false) return $.model
+        if (pointerType === "touch" && $.props.touch !== true) return $.model
+        const entered = $.evolve({ onTarget: true, point: $.props.followPointer ? { x, y } : $.model.point })
+          .run(Command.interrupt(WaitBeforeClosing))
+        if ($.model.open) return entered
+        const delay = delaysOf($).open
+        if (delay <= 0) return setOpen(entered, true)
+        const run = $.model.run + 1
+        return entered.evolve({ run }).run(WaitBeforeOpening.make({ run, delay }))
+      },
+      LeftTarget: ({ pointerType }) => {
+        if ($.props.hover === false) return $.model
+        if (pointerType === "touch" && $.props.touch !== true) return $.model
+        const left = $.evolve({ onTarget: false }).run(Command.interrupt(WaitBeforeOpening))
+        if (!$.model.open) return left
+        const delay = delaysOf($).close
+        // The floating element may take the pointer next: wait at least a turn.
+        return $.props.hoverableFloating === true || delay > 0 ? closeLater(left, delay) : setOpen(left, false)
+      },
+      MovedOverTarget: ({ x, y }) => ($.props.followPointer ? $.evolve({ point: { x, y } }) : $.model),
+      EnteredFloating: () =>
+        $.props.hoverableFloating === true
+          ? $.evolve({ onFloating: true }).run(Command.interrupt(WaitBeforeClosing))
+          : $.model,
+      LeftFloating: () =>
+        $.props.hoverableFloating === true && $.model.open && !$.model.onTarget
+          ? closeLater($.evolve({ onFloating: false }), delaysOf($).close)
+          : $.evolve({ onFloating: false }),
+      FocusedTarget: ({ visible }) =>
+        $.props.focus === true && visible && !$.model.open ? setOpen($.run(Command.interrupt(WaitBeforeClosing)), true) : $.model,
+      BlurredTarget: () =>
+        $.props.focus === true && $.model.open && !$.model.onTarget && !$.model.onFloating
+          ? setOpen($.run(Command.interrupt(WaitBeforeOpening)), false)
+          : $.model,
+      CompletedWaitBeforeOpening: ({ run }) =>
+        run === $.model.run && $.model.onTarget && !$.model.open ? setOpen($, true) : $.model,
+      CompletedWaitBeforeClosing: ({ run }) =>
+        run === $.model.run && !$.model.onTarget && !$.model.onFloating && $.model.open ? setOpen($, false) : $.model,
+      ChangedPlacement: ({ placement }) => {
+        const before = $.model.placement
+        const changed = before !== null &&
+          toPosition(before.side, before.align) !== toPosition(placement.side, placement.align)
+        const stored = $.evolve({ placement })
+        return changed
+          ? stored.emit(FloatingHoverEvents.ChangedPosition({ position: toPosition(placement.side, placement.align) }))
+          : stored
+      },
+      RequestedDismissFloating: ({ request }) =>
+        (request.reason === "escape-key" && $.props.closeOnEscape === true) ||
+          (request.reason === "outside-press" && $.props.closeOnClickOutside === true)
+          ? setOpen($.run(Command.interrupt(WaitBeforeClosing)).run(Command.interrupt(WaitBeforeOpening)), false, true)
+          : $.model,
+      // Another member of the group took over.
+      ChangedGroup: ({ currentId }) =>
+        shown && currentId !== null && currentId !== $.props.id ? setOpen($, false) : $.model,
+      StartedEnterTransition: () => $.emit(FloatingHoverEvents.StartedEnter()),
+      EnteredTransition: () => $.emit(FloatingHoverEvents.Entered()),
+      StartedExitTransition: () => $.emit(FloatingHoverEvents.StartedExit()),
+      ExitedTransition: () => $.emit(FloatingHoverEvents.Exited())
+    })
+  },
+  parts: (p, model) => {
+    const props = p.props
+    const shown = shownOf(props, model)
+    const group = p.reads.group
+    // Another member of the group has taken over (Mantine's `isGroupPhase`).
+    const groupPhase = group !== undefined && group.currentId !== null && group.currentId !== props.id
+    const duration = groupPhase && props.groupPhaseDuration !== undefined ? props.groupPhaseDuration : props.duration ?? 0
+    const animated = props.transitionName !== undefined
+    return p.child(Transition, {
+      props: {
+        mounted: shown,
+        transition: props.transitionName ?? "fade",
+        duration: animated ? duration : 0,
+        ...(props.exitDuration === undefined || groupPhase ? {} : { exitDuration: props.exitDuration }),
+        timingFunction: props.timingFunction ?? "ease",
+        ...(props.enterDelay === undefined ? {} : { enterDelay: props.enterDelay }),
+        ...(props.exitDelay === undefined ? {} : { exitDelay: props.exitDelay }),
+        keepMounted: props.keepMounted === true
+      },
+      onEmit: {
+        StartedEnter: () => FloatingHoverMessage.StartedEnterTransition(),
+        Entered: () => FloatingHoverMessage.EnteredTransition(),
+        StartedExit: () => FloatingHoverMessage.StartedExitTransition(),
+        Exited: () => FloatingHoverMessage.ExitedTransition()
+      },
+      parts: (transition) => {
+        const exited = transition.status === "exited"
+        const starting = shown && exited && props.enterDelay === undefined
+        const styles: Html.Style = !animated
+          ? (shown || props.keepMounted !== true ? {} : { display: "none" })
+          : starting
+          ? getTransitionStyles({
+            transition: props.transitionName ?? "fade",
+            state: "pre-entering",
+            duration,
+            timingFunction: props.timingFunction ?? "ease"
+          })
+          : transition.styles
+        const render = !animated ? shown || props.keepMounted === true : starting || transition.shouldRender
+        const visible = shown || !exited || props.keepMounted === true
+        const targetId = props.id
+        const arrowId = `${props.id}-arrow`
+        const anchorSelector = `[id="${targetId}"]`
+        const tracked = Positioning.trackArgs(props, {
+          side: "top",
+          anchorSelector,
+          anchorRect: props.followPointer && model.point !== null
+            ? { x: model.point.x, y: model.point.y, width: 0, height: 0 }
+            : null,
+          arrowId,
+          offsetAsPadding: true
+        })
+        const side = model.placement?.side ?? tracked.options.side
+        const align = model.placement?.align ?? tracked.options.align
+        const reasons = [
+          ...(props.closeOnEscape === true ? ["escape-key" as const] : []),
+          ...(props.closeOnClickOutside === true ? ["outside-press" as const] : [])
+        ]
+        const target = p.part((b: any) => {
+          const out = b.attr("id", targetId)
+            .on("pointerenter", ({ pointerType, x, y }: Html.PointerPayload) =>
+              FloatingHoverMessage.EnteredTarget({ pointerType, x, y }))
+            .on("pointerleave", ({ pointerType }: Html.PointerPayload) => FloatingHoverMessage.LeftTarget({ pointerType }))
+            .on("focus", ({ focusVisible }: Html.FocusPayload) => FloatingHoverMessage.FocusedTarget({ visible: focusVisible }))
+            .on("blur", () => FloatingHoverMessage.BlurredTarget())
+          return props.followPointer === true
+            ? out.on("pointermove", ({ x, y }: Html.PointerPayload) => FloatingHoverMessage.MovedOverTarget({ x, y }))
+            : out
+        })
+        const floating = p.part((b: any) =>
+          b
+            .attrs({ tabindex: "-1", "data-floating-ui-focusable": "" })
+            .on("pointerenter", () => FloatingHoverMessage.EnteredFloating())
+            .on("pointerleave", () => FloatingHoverMessage.LeftFloating())
+        )
+        const positioner = p.part((b: any) => {
+          const base = b
+            .popover("manual", visible)
+            .attrs({
+              role: "presentation",
+              "data-side": side,
+              "data-align": align,
+              "data-anchor-hidden": shown && model.placement?.anchorHidden ? "" : undefined,
+              style: `${popoverReset};${Positioning.positionerStyle(tracked.positionMethod)}${
+                props.passThrough === true ? ";pointer-events:none" : ""
+              }`
+            })
+          return visible
+            ? base.onMount(
+              TrackFloating({
+                position: tracked,
+                dismissal: reasons.length === 0 ? null : { insideSelector: anchorSelector, reasons }
+              }).pipe(
+                Mount.map((report: FloatingReport) =>
+                  report._tag === "Placement"
+                    ? FloatingHoverMessage.ChangedPlacement({ placement: report.placement })
+                    : FloatingHoverMessage.RequestedDismissFloating({ request: report.request })
+                )
+              )
+            )
+            : base
+        })
+        return {
+          opened: shown,
+          status: transition.status,
+          transition: { status: transition.status, render, styles, hold: false } satisfies TransitionState,
+          side,
+          align,
+          position: toPosition(side, align),
+          groupPhase,
+          targetId,
+          arrowId,
+          floatingId: `${props.id}-dropdown`,
+          target: target as unknown as <B>(element: B) => B,
+          floating: floating as unknown as <B>(element: B) => B,
+          positioner: positioner as unknown as <B>(element: B) => B
+        }
+      }
+    })
+  }
+})
+
+/** What the hover engine hands a view: the open state, the transition and the parts. */
+export interface FloatingHoverParts {
+  readonly opened: boolean
+  readonly status: string
+  readonly transition: TransitionState
+  readonly side: string
+  readonly align: string
+  readonly position: string
+  readonly groupPhase: boolean
+  readonly targetId: string
+  readonly arrowId: string
+  readonly floatingId: string
+  readonly target: <B>(element: B) => B
+  readonly floating: <B>(element: B) => B
+  readonly positioner: <B>(element: B) => B
+}
+
+// ---------------------------------------------------------------------------
+// Popover
+// ---------------------------------------------------------------------------
 
 export interface PopoverOptions<Msg> extends StylesApiProps<PopoverSelector>, ThemeProps {
   /** Distinguishes two popovers rendered by one parent. */
@@ -221,17 +944,22 @@ export interface PopoverOptions<Msg> extends StylesApiProps<PopoverSelector>, Th
   /** Whether the dropdown is open. The caller owns it. */
   readonly opened: boolean
   /** Maps an open or close request to the caller's message. */
-  readonly onChange?: ((opened: boolean) => Msg | undefined) | undefined
+  readonly onChange?: ((opened: boolean) => NoInfer<Msg> | undefined) | undefined
+  /** Sent once `opened` became `true`. */
   readonly onOpen?: NoInfer<Msg> | undefined
+  /** Sent once `opened` became `false`. */
   readonly onClose?: NoInfer<Msg> | undefined
-  /** Sent for an Escape or an outside press, in place of `onClose`. */
+  /** Sent for an Escape or an outside press, with the `onChange(false)` request. */
   readonly onDismiss?: NoInfer<Msg> | undefined
   readonly onEnterTransitionEnd?: NoInfer<Msg> | undefined
   readonly onExitTransitionEnd?: NoInfer<Msg> | undefined
+  /** Maps the position the dropdown ended up at, once it changes. */
+  readonly onPositionChange?: ((position: FloatingPosition) => NoInfer<Msg> | undefined) | undefined
   /** `bottom` by default. */
   readonly position?: FloatingPosition | undefined
-  /** Gap between target and dropdown in px, `8` by default. */
-  readonly offset?: number | undefined
+  /** Gap between target and dropdown in px, `8` by default, or Floating UI's axes. */
+  readonly offset?: number | FloatingAxesOffsets | undefined
+  readonly middlewares?: FloatingMiddlewares | undefined
   /** `max-content` by default; `target` matches the target's width. */
   readonly width?: PopoverWidth | undefined
   readonly withArrow?: boolean | undefined
@@ -257,11 +985,20 @@ export interface PopoverOptions<Msg> extends StylesApiProps<PopoverSelector>, Th
   readonly variant?: string | undefined
   /** `absolute` by default; `fixed` sets `data-fixed` and the kit's fixed positioning. */
   readonly floatingStrategy?: "absolute" | "fixed" | undefined
+  readonly transitionProps?: TransitionOverride<NoInfer<Msg>> | undefined
+  /** The dropdown stays in the DOM while closed, hidden. */
+  readonly keepMounted?: boolean | undefined
+  readonly keepMountedMode?: "activity" | "display-none" | undefined
+  /** Hides the dropdown while its target is scrolled out of view. `true` by default. */
+  readonly hideDetached?: boolean | undefined
   readonly withOverlay?: boolean | undefined
-  readonly overlayProps?: (BoxProps & { readonly className?: string | undefined; readonly style?: Html.Style | undefined; readonly zIndex?: number | string | undefined }) | undefined
-  /** Accepted for API parity; the top layer needs no z-index. */
+  readonly overlayProps?: (OverlayOptions & { readonly transitionProps?: TransitionOverride<NoInfer<Msg>> | undefined }) | undefined
+  /** `300` by default (`getDefaultZIndex("popover")`), written inline as Mantine does. */
   readonly zIndex?: number | string | undefined
+  /** The target's id; the dropdown is `${id}-dropdown`. */
   readonly id?: string | undefined
+  /** `false` leaves Mantine's `aria-*` and ids off the target. */
+  readonly withRoles?: boolean | undefined
   /** Mantine's `__staticSelector`: the static class prefix (`Popover`, `HoverCard`…). */
   readonly staticSelector?: string | undefined
   /** Target, dropdown and anything else, given the popover's context. */
@@ -269,17 +1006,11 @@ export interface PopoverOptions<Msg> extends StylesApiProps<PopoverSelector>, Th
 }
 
 /** The kit `Popover` parts this port uses. */
-interface KitPopoverParts {
+export interface KitPopoverParts {
   readonly open: boolean
   readonly side: string
   readonly align: string
-  readonly trigger: <B>(options: {
-    readonly element: B
-    readonly openOnHover?: boolean | undefined
-    readonly delay?: number | undefined
-    readonly closeDelay?: number | undefined
-    readonly disabled?: boolean | undefined
-  }) => B
+  readonly trigger: <B>(options: { readonly element: B; readonly disabled?: boolean | undefined }) => B
   readonly portal: <B>(element: B) => B | undefined
   readonly backdrop: <B>(element: B) => B | undefined
   readonly positioner: <B>(element: B) => B
@@ -287,14 +1018,18 @@ interface KitPopoverParts {
   readonly arrow: <B>(element: B) => B
 }
 
-/** What `PopoverTarget` and `PopoverDropdown` need from their `Popover`. */
+/** What `PopoverTarget`, `PopoverDropdown` and `PopoverContextMenu` need from their `Popover`. */
 export interface PopoverContext<Msg> {
   readonly h: Html.H<Msg>
   readonly opened: boolean
   readonly config: DropdownConfig
   readonly kit: KitPopoverParts
-  /** Set by HoverCard: the target opens on hover. */
-  readonly hover?: { readonly delay: number; readonly closeDelay: number } | undefined
+  /** Applies Mantine's target attributes and the toggle. */
+  readonly target: <B>(element: B, options?: { readonly popupType?: string | undefined }) => B
+  /** Applies the context-menu handlers. */
+  readonly contextTarget: <B>(element: B, options?: { readonly disabled?: boolean | undefined }) => B
+  /** The positioner's extra attributes (`hideDetached`). */
+  readonly hideDetached: boolean
 }
 
 const defaultProps: Partial<PopoverOptions<unknown>> = {
@@ -309,22 +1044,91 @@ const defaultProps: Partial<PopoverOptions<unknown>> = {
   trapFocus: false,
   returnFocus: false,
   withOverlay: false,
+  withRoles: true,
+  hideDetached: true,
+  zIndex: getDefaultZIndex("popover"),
   width: "max-content",
   staticSelector: "Popover"
 }
 
-export const popoverVars = (_: MantineTheme, { radius, shadow }: PopoverOptions<unknown>) => ({
+export const popoverVars = (_: MantineTheme, { radius, shadow }: { radius?: MantineRadius | undefined; shadow?: MantineShadow | undefined }) => ({
   dropdown: {
     "--popover-radius": radius === undefined ? undefined : getRadius(radius),
     "--popover-shadow": getShadow(shadow)
   }
 })
 
-/** Shared by Popover and HoverCard: resolves props and draws the kit `Popover`. */
+const ContextMenuMessage = UiSchema.TaggedEnum({
+  OpenedContextMenu: { x: Schema.Number, y: Schema.Number },
+  StartedLongPress: { x: Schema.Number, y: Schema.Number },
+  EndedLongPress: {},
+  CompletedWaitForLongPress: { run: Schema.Number }
+})
+const ContextMenuEvents = UiSchema.TaggedEnum({ RequestedOpen: {} })
+
+const WaitForLongPress = Command.make(
+  "WaitForLongPress",
+  { args: { run: Schema.Number, delay: Schema.Number }, mode: "switch" },
+  ({ delay, run }) =>
+    Effect.as(Effect.sleep(Duration.millis(delay)), ContextMenuMessage.CompletedWaitForLongPress({ run }))
+)
+
+/**
+ * The point a context menu opened at (Mantine's virtual reference), and
+ * its long press: interaction state, so a component of its own.
+ */
+export const ContextPoint = Html.component({
+  name: "ContextPoint",
+  props: Schema.Struct({ longPressDelay: Schema.optional(Schema.Number), disabled: Schema.optional(Schema.Boolean) }),
+  model: Schema.Struct({
+    point: Schema.NullOr(PointSchema),
+    pressing: Schema.NullOr(PointSchema),
+    run: Schema.Number
+  }),
+  message: ContextMenuMessage,
+  events: ContextMenuEvents,
+  restore: false
+}).make({
+  init: () => ({ point: null, pressing: null, run: 0 }),
+  update: ($, message) =>
+    ContextMenuMessage.match(message, {
+      OpenedContextMenu: ({ x, y }) =>
+        $.props.disabled === true ? $.model : $.evolve({ point: { x, y } }).emit(ContextMenuEvents.RequestedOpen()),
+      StartedLongPress: ({ x, y }) => {
+        if ($.props.disabled === true) return $.model
+        const run = $.model.run + 1
+        return $.evolve({ pressing: { x, y }, run }).run(WaitForLongPress.make({ run, delay: $.props.longPressDelay ?? 500 }))
+      },
+      EndedLongPress: () => $.evolve({ pressing: null }).run(Command.interrupt(WaitForLongPress)),
+      CompletedWaitForLongPress: ({ run }) =>
+        run === $.model.run && $.model.pressing !== null
+          ? $.evolve({ point: $.model.pressing, pressing: null }).emit(ContextMenuEvents.RequestedOpen())
+          : $.model
+    }),
+  parts: (p, model) => {
+    const trigger = p.part((b: any) =>
+      b
+        .attr("style", "-webkit-touch-callout:none;-webkit-user-select:none;user-select:none")
+        .on("contextmenu", ({ x, y }: Html.PointerPayload) => ContextMenuMessage.OpenedContextMenu({ x, y }), {
+          preventDefault: "always"
+        })
+        .on("pointerdown", ({ pointerType, x, y }: Html.PointerPayload) =>
+          pointerType === "touch" ? ContextMenuMessage.StartedLongPress({ x, y }) : undefined)
+        .on("pointerup", () => (model.pressing === null ? undefined : ContextMenuMessage.EndedLongPress()))
+        .on("pointercancel", () => (model.pressing === null ? undefined : ContextMenuMessage.EndedLongPress()))
+        .on("pointermove", () => (model.pressing === null ? undefined : ContextMenuMessage.EndedLongPress()))
+    )
+    return {
+      anchor: model.point === null ? undefined : { x: model.point.x, y: model.point.y, width: 0, height: 0 },
+      trigger: <B>(element: B, disabled: boolean): B => (disabled ? element : (trigger as any)(element) as B)
+    }
+  }
+})
+
+/** Resolves Mantine's props and draws the kit `Popover` inside the transition. */
 export const popoverRoot = <Msg>(
   h: Html.H<Msg>,
-  options: PopoverOptions<Msg>,
-  hover?: { readonly delay: number; readonly closeDelay: number }
+  options: PopoverOptions<Msg>
 ) => {
   const props = useProps(options.staticSelector ?? "Popover", defaultProps as Partial<PopoverOptions<Msg>>, options)
   const getStyles = createStyles<PopoverSelector, typeof props & BoxProps>({
@@ -334,102 +1138,199 @@ export const popoverRoot = <Msg>(
     varsResolver: popoverVars as any,
     rootSelector: "dropdown"
   })
+  const key = props.key ?? ""
+  const baseId = props.id ?? h.id(`mantine-${props.staticSelector ?? "Popover"}`, props.key)
+  const targetId = baseId
+  const dropdownId = `${baseId}-dropdown`
   const { side, align } = toPlacement(props.position, "bottom")
   const arrowSize = props.arrowSize ?? 7
-  const request = (opened: boolean, dismissed: boolean): Msg | undefined =>
-    props.onChange !== undefined
-      ? props.onChange(opened)
-      : opened
-      ? props.onOpen
-      : dismissed && props.onDismiss !== undefined
-      ? props.onDismiss
-      : props.onClose
-  return KitPopover(h, {
-    ...(props.key === undefined ? {} : { key: props.key }),
-    props: {
-      open: props.opened && props.disabled !== true,
-      modal: props.trapFocus ? "trap-focus" : false,
-      keepMounted: true,
-      initialFocus: props.trapFocus === true,
-      finalFocus: props.returnFocus === true,
-      side,
-      align,
-      sideOffset: (props.offset ?? 8) + (props.withArrow ? arrowSize / 2 : 0),
-      positionMethod: props.floatingStrategy === "fixed" ? "fixed" : "absolute",
-      ...(props.id === undefined ? {} : { id: `${props.id}-dropdown` })
-    },
-    onEmit: {
-      RequestedOpen: () => (props.disabled === true || props.opened ? undefined : request(true, false)),
-      RequestedClose: ({ reason }) =>
-        !props.opened
-          ? undefined
-          : reason === "escape-key"
-          ? (props.closeOnEscape === false ? undefined : request(false, true))
-          : reason === "outside-press"
-          ? (props.closeOnClickOutside === false ? undefined : request(false, true))
-          : request(false, false),
-      Settled: ({ open }) => (open ? props.onEnterTransitionEnd : props.onExitTransitionEnd)
-    },
-    view: (parts) => {
-      const kit = parts as unknown as KitPopoverParts
-      const ctx: PopoverContext<Msg> = {
-        h,
-        opened: props.opened,
-        kit,
-        hover,
-        config: {
-          theme: props.theme,
-          getStyles,
-          variant: props.variant,
-          width: props.width,
-          floatingStrategy: props.floatingStrategy,
-          withArrow: props.withArrow,
-          arrowSize,
-          arrowOffset: props.arrowOffset ?? 5,
-          arrowRadius: props.arrowRadius ?? 0,
-          arrowPosition: props.arrowPosition ?? "side"
+  const opened = props.opened && props.disabled !== true
+  const request = (next: boolean): Msg | undefined => props.onChange?.(next)
+  const positioning = toPositioning({
+    offset: props.offset,
+    withArrow: props.withArrow,
+    arrowSize,
+    middlewares: props.middlewares,
+    shiftPadding: 5
+  })
+  const transitionProps: TransitionOverride<Msg> = props.transitionProps ?? { transition: "fade", duration: 150 }
+  const dropdownDuration = transitionProps.duration ?? 150
+  const watchers = (popoverSide: string, popoverAlign: string) => [
+    (props.onOpen !== undefined || props.onClose !== undefined) &&
+    ValueWatch(h, {
+      key: `${key}opened`,
+      props: { value: String(props.opened) },
+      onEmit: { Changed: ({ value }: { value: string }) => (value === "true" ? props.onOpen : props.onClose) },
+      view: () => h.text("")
+    } as any),
+    props.onPositionChange !== undefined &&
+    ValueWatch(h, {
+      key: `${key}position`,
+      props: { value: toPosition(popoverSide, popoverAlign) },
+      onEmit: { Changed: ({ value }: { value: string }) => props.onPositionChange?.(value as FloatingPosition) },
+      view: () => h.text("")
+    } as any)
+  ]
+
+  const draw = (state: TransitionState, anchor: Positioning.Rect | undefined, contextParts: any) =>
+    KitPopover(h, {
+      ...(props.key === undefined ? {} : { key: props.key }),
+      props: {
+        open: opened,
+        modal: props.trapFocus ? "trap-focus" : false,
+        keepMounted: true,
+        initialFocus: props.trapFocus === true,
+        finalFocus: props.returnFocus === true,
+        holdExit: state.hold,
+        side,
+        align,
+        sideOffset: positioning.sideOffset,
+        alignOffset: positioning.alignOffset,
+        collisionPadding: positioning.collisionPadding,
+        collisionAvoidance: positioning.collisionAvoidance,
+        positionMethod: props.floatingStrategy === "fixed" ? "fixed" : "absolute",
+        anchor: anchor ?? targetId,
+        id: dropdownId
+      },
+      onEmit: {
+        RequestedOpen: () => (props.disabled === true || props.opened ? undefined : request(true)),
+        RequestedClose: ({ reason }) =>
+          !props.opened
+            ? undefined
+            : reason === "escape-key" || reason === "close-watcher"
+            ? (props.closeOnEscape === false ? undefined : props.onDismiss ?? request(false))
+            : reason === "outside-press"
+            ? (props.closeOnClickOutside === false ? undefined : props.onDismiss ?? request(false))
+            : reason === "trigger-press" || reason === "close-press"
+            ? request(false)
+            : undefined,
+        Settled: () => undefined
+      },
+      view: (parts) => {
+        const kit = parts as unknown as KitPopoverParts
+        const withRoles = props.withRoles !== false
+        const ctx: PopoverContext<Msg> = {
+          h,
+          opened,
+          kit,
+          hideDetached: props.hideDetached !== false,
+          target: (element, targetOptions) => {
+            const builder = (element as any)
+            const accessible = withRoles
+              ? builder.attrs({
+                id: targetId,
+                "aria-haspopup": targetOptions?.popupType ?? "dialog",
+                "aria-expanded": opened ? "true" : "false",
+                "aria-controls": opened ? dropdownId : undefined
+              })
+              : builder.attr("id", targetId)
+            if (builder.tag === "button") return kit.trigger({ element: accessible })
+            const toggle = request(!opened)
+            return (toggle === undefined || props.disabled === true ? accessible : accessible.on("click", toggle)) as typeof element
+          },
+          contextTarget: (element, contextOptions) =>
+            contextParts.trigger(
+              (element as any).attr("data-expanded", opened ? "true" : undefined),
+              contextOptions?.disabled === true || props.disabled === true
+            ),
+          config: {
+            theme: props.theme,
+            getStyles,
+            variant: props.variant,
+            width: props.width,
+            floatingStrategy: props.floatingStrategy,
+            withArrow: props.withArrow,
+            arrowSize,
+            arrowOffset: props.arrowOffset ?? 5,
+            arrowRadius: props.arrowRadius ?? 0,
+            arrowPosition: props.arrowPosition ?? "side",
+            zIndex: props.zIndex,
+            size: props.middlewares?.size === true,
+            transition: state
+          }
         }
+        const overlayTransition = props.overlayProps?.transitionProps ?? {}
+        const overlay = props.withOverlay
+          ? withTransition(h, {
+            key: `${key}overlay`,
+            mounted: opened,
+            ...overlayTransition,
+            transition: "fade",
+            duration: transitionProps.duration ?? 250,
+            exitDuration: transitionProps.exitDuration ?? transitionProps.duration ?? 250,
+            view: (overlayState) => {
+              if (!overlayState.render) return h.text("")
+              const { className, style, transitionProps: _, ...rest } = props.overlayProps ?? {}
+              const own = getStyles("overlay", { className, style: { ...(overlayState.styles as any), ...(style as any) } })
+              return Overlay(h, {
+                ...rest,
+                theme: props.theme,
+                className: own.className,
+                style: own.style as Html.Style
+              })
+            }
+          })
+          : undefined
+        return h.div.style({ display: "contents" }).children(
+          props.children(ctx),
+          overlay,
+          ...watchers(kit.side, kit.align)
+        )
       }
-      const overlay = props.withOverlay && props.opened
-        ? (() => {
-          const { className, style, zIndex, ...box } = props.overlayProps ?? {}
-          const own = getStyles("overlay", { className, style })
-          const styles = createStyles<"root", ThemeProps & BoxProps>({
-            name: "Overlay",
-            classes: OverlayClasses,
-            props: { theme: props.theme, className: own.className, style: own.style as Html.Style },
-            varsResolver: () => ({ root: { "--overlay-z-index": String(zIndex ?? 200) } })
-          })("root")
-          return applyBox(h.div, styles, { box, theme: props.theme })
-        })()
-        : undefined
-      const content = props.children(ctx)
-      return h.div.style({ display: "contents" }).children(content, overlay)
-    }
+    })
+
+  const transitioned = (anchor: Positioning.Rect | undefined, contextParts: any) =>
+    withTransition(h, {
+        key: `${key}dropdown`,
+        mounted: opened,
+        ...transitionProps,
+        transition: transitionProps.transition || "fade",
+        duration: dropdownDuration,
+        exitDuration: typeof transitionProps.exitDuration === "number" ? transitionProps.exitDuration : dropdownDuration,
+        keepMounted: props.keepMounted,
+        keepMountedMode: props.keepMountedMode,
+        onEntered: transitionProps.onEntered ?? props.onEnterTransitionEnd,
+        onExited: transitionProps.onExited ?? props.onExitTransitionEnd,
+        view: (state) => draw(state, anchor, contextParts)
+      })
+
+  return ContextPoint(h, {
+    key: `${key}context`,
+    props: {},
+    onEmit: { RequestedOpen: () => (props.disabled === true || props.opened ? undefined : request(true)) },
+    view: (contextParts) => transitioned(contextParts.anchor, contextParts)
   })
 }
 
 /** Mantine's `Popover`: the caller's target and dropdown, given the popover's context. */
-export const Popover = <Msg>(h: Html.H<Msg>, options: PopoverOptions<Msg>) => popoverRoot(h, options)
+export const Popover = <Msg>(h: Html.H<Msg>, options: PopoverOptions<Msg>): View.Child<Msg> =>
+  popoverRoot(h, options) as unknown as View.Child<Msg>
 
 /**
- * Mantine's `PopoverTarget`: applies the kit's trigger to the target's
- * builder. A press asks to toggle the dropdown.
+ * Mantine's `PopoverTarget`: Mantine's target attributes and the toggle on
+ * the target's builder. A `<button>` also gets the kit's trigger (focus
+ * return, presses that don't count as outside).
  */
-export const PopoverTarget = <Msg, B extends View.PartTarget<"button">>(
+export const PopoverTarget = <Msg, B>(
   popover: PopoverContext<Msg>,
-  element: B
-): ReturnType<B["attr"]> =>
-  popover.kit.trigger({
-    element,
-    ...(popover.hover === undefined
-      ? {}
-      : { openOnHover: true, delay: popover.hover.delay, closeDelay: popover.hover.closeDelay })
-  }) as unknown as ReturnType<B["attr"]>
+  element: B,
+  options: { readonly popupType?: string | undefined } = {}
+): B => popover.target(element, options)
+
+/**
+ * Mantine's `PopoverContextMenu`: a right click, or a touch held for
+ * `longPressDelay` (500ms), opens the dropdown at that point.
+ */
+export const PopoverContextMenu = <Msg, B>(
+  popover: PopoverContext<Msg>,
+  element: B,
+  options: { readonly disabled?: boolean | undefined } = {}
+): B => popover.contextTarget(element, options)
 
 /**
  * Mantine's `PopoverDropdown`: returns the dropdown, `.children(...)` lands
- * in it before the arrow.
+ * in it before the arrow. Nothing is drawn while it's closed (unless
+ * `keepMounted`) or `disabled`.
  */
 export const PopoverDropdown = <Msg>(popover: PopoverContext<Msg>, options: DropdownOptions = {}) => {
   const { h, kit } = popover
@@ -438,6 +1339,11 @@ export const PopoverDropdown = <Msg>(popover: PopoverContext<Msg>, options: Drop
     align: kit.align,
     popup: kit.popup,
     arrow: kit.arrow,
-    wrap: (popup) => kit.portal(h.div)!.children(kit.positioner(h.div).children(popup as any))
+    wrap: (popup) =>
+      kit.portal(h.div)!.children(
+        kit.positioner(popover.hideDetached ? h.div.attr("data-mantine-hide-detached", "true") : h.div).children(
+          popup
+        )
+      )
   }, options)
 }

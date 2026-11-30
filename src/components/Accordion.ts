@@ -1,13 +1,16 @@
 /**
  * Accordion — Mantine `Accordion` (with `Accordion.Item`, `Accordion.Control`,
- * `Accordion.Panel`, `Accordion.Chevron`) on Effect UI, built on the
- * `@effect/ui-kit` headless `Accordion` and `AccordionItem`.
+ * `Accordion.Panel`, `Accordion.Chevron`) on Effect UI.
  *
  * Upstream: `@mantine/core/components/Accordion`. Same DOM
  * (`root > item > [itemTitle >] control > chevron label [icon]`,
- * `item > panel > content`), classes, data attributes, ids and CSS variables,
- * so Mantine's CSS styles it unchanged. The kit owns the ARIA and the panel's
- * measured height; the caller owns the open items, single or multiple:
+ * `item > panel(Collapse) > content`), classes, data attributes, ids, ARIA and
+ * CSS variables, so Mantine's CSS styles it unchanged. Like Mantine's, the
+ * Accordion itself keeps no state: the caller owns the open items, single or
+ * multiple, and each panel is a `Collapse` (its own height transition, see
+ * Collapse.ts). The arrow keys, Home and End move focus between the controls
+ * (`loop`), through Mantine's scoped keydown handler on the root
+ * (`HandleScopedKeys`, from Tabs.ts).
  *
  *   Accordion(h, {
  *     value: model.open,                         // string | null
@@ -25,27 +28,17 @@
  *
  * `item.control(…)` returns the label (`.children(…)` lands in
  * `mantine-Accordion-label`); `item.panel(…)` returns the content element.
- * The kit needs each item's value as its child key, so values are unique.
+ * Each panel's Collapse is a child component keyed by the Accordion's id and
+ * the item's value, so two Accordions under one parent need a `key` or `id`.
  *
  * Declared divergences:
- * - `disabled` is an `accordion.item` option rather than a control prop: the
- *   kit disables the whole item.
- * - Mantine moves focus between controls with the arrow keys, Home and End
- *   (`loop`); the kit follows the APG accordion pattern, which dropped that,
- *   so only Tab moves between controls. `loop` isn't an option.
- * - The kit adds `data-orientation`, `data-index`, `data-open`/`data-closed`,
- *   `data-panel-open` and `data-disabled` on its parts, `hidden` on a closed
- *   panel and the `--collapsible-panel-*`/`--accordion-panel-*` properties.
- *   None is read by Mantine's CSS.
- * - The panel is a Collapse: see Collapse.ts for its height transition (an
- *   open panel keeps `height: var(--collapsible-panel-height)`,
- *   `overflow: hidden` and a height transition inline).
- * - The `chevron`/`icon` slots take views, not React nodes; `chevron: null`
- *   leaves the chevron span empty, as Mantine.
+ * - Composition (rule 2): `Accordion.Item`/`Control`/`Panel` are the parts
+ *   `accordion.item` and `item.control`/`item.panel`; a control's chained
+ *   handlers land on its label, which is what `item.control` returns.
+ * - Panels are Collapses: see Collapse.ts for `keepMountedMode: "activity"`.
  */
-import type { Component, View } from "@effect/ui"
+import { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { Accordion as KitAccordion, AccordionItem as KitAccordionItem } from "@effect/ui-kit"
 import { AccordionClasses, UnstyledButtonClasses } from "../core/classes.ts"
 import {
   applyBox,
@@ -60,7 +53,8 @@ import {
 } from "../core/styles.ts"
 import type { MantineTheme } from "../core/theme.ts"
 import { getRadius, type MantineRadius, rem } from "../core/units.ts"
-import { collapseStyle, mergeCollapseStyle } from "./Collapse.ts"
+import { Collapse } from "./Collapse.ts"
+import { HandleScopedKeys } from "./Tabs.ts"
 
 export type AccordionVariant = "default" | "contained" | "filled" | "separated" | (string & {})
 
@@ -78,15 +72,12 @@ export type AccordionSelector =
 export type AccordionValue<Multiple extends boolean> = Multiple extends true ? ReadonlyArray<string>
   : string | null
 
-/** What an `accordion.item` needs from the Accordion around it, which the port provides. */
-export type AccordionShared = Component.Shared.Of<typeof KitAccordion>
-
 export type AccordionHeadingOrder = 2 | 3 | 4 | 5 | 6
+
+export type AccordionKeepMountedMode = "activity" | "display-none"
 
 export interface AccordionItemOptions {
   readonly value: string
-  /** Disables the item's control. */
-  readonly disabled?: boolean | undefined
   readonly className?: string | undefined
   readonly style?: Html.Style | undefined
   readonly mod?: Mod | undefined
@@ -97,6 +88,8 @@ export interface AccordionControlOptions<Msg> {
   readonly chevron?: View.Input<Msg> | undefined
   /** Shown on the side opposite the chevron. */
   readonly icon?: View.Input<Msg> | undefined
+  /** Disables the control (natively). */
+  readonly disabled?: boolean | undefined
   readonly className?: string | undefined
   readonly style?: Html.Style | undefined
   readonly mod?: Mod | undefined
@@ -105,6 +98,9 @@ export interface AccordionControlOptions<Msg> {
 export interface AccordionPanelOptions {
   readonly className?: string | undefined
   readonly style?: Html.Style | undefined
+  /** Overrides the accordion's `keepMounted` for this panel. */
+  readonly keepMounted?: boolean | undefined
+  readonly keepMountedMode?: AccordionKeepMountedMode | undefined
 }
 
 export interface AccordionOptions<Msg, Multiple extends boolean = false>
@@ -115,15 +111,19 @@ export interface AccordionOptions<Msg, Multiple extends boolean = false>
   /** The open item(s). The caller owns it. */
   readonly value: AccordionValue<Multiple>
   /** Maps the value the user asked for to the caller's message. */
-  readonly onChange?: ((value: AccordionValue<Multiple>) => Msg | undefined) | undefined
+  readonly onChange?: ((value: AccordionValue<Multiple>) => NoInfer<Msg> | undefined) | undefined
   /** The items, drawn with `accordion.item`. */
-  readonly view: (accordion: AccordionParts<Msg>) => View.Input<Msg, AccordionShared>
-  /** Names this child among its parent's `Accordion`s. */
+  readonly view: (accordion: AccordionParts<Msg>) => View.Input<Msg>
+  /** Names this Accordion's panels among its parent's children (and its id). */
   readonly key?: string | undefined
   readonly id?: string | undefined
   readonly variant?: AccordionVariant | undefined
+  /** The arrow keys wrap from the last control to the first. Default `true`. */
+  readonly loop?: boolean | undefined
   /** In ms. Default 200. */
   readonly transitionDuration?: number | undefined
+  /** With a single value, clicking the open item doesn't close it. */
+  readonly disableCollapse?: boolean | undefined
   readonly disableChevronRotation?: boolean | undefined
   readonly chevronPosition?: "left" | "right" | undefined
   readonly chevronSize?: number | string | undefined
@@ -134,15 +134,21 @@ export interface AccordionOptions<Msg, Multiple extends boolean = false>
   /** Wraps each control in an `h{order}` heading. */
   readonly order?: AccordionHeadingOrder | undefined
   readonly radius?: MantineRadius | undefined
+  /** Keeps closed panels' content in the page. Default `true` (Collapse's). */
+  readonly keepMounted?: boolean | undefined
+  readonly keepMountedMode?: AccordionKeepMountedMode | undefined
 }
 
 const defaultProps: Partial<AccordionOptions<unknown, boolean>> = {
   multiple: false,
+  loop: true,
   disableChevronRotation: false,
+  disableCollapse: false,
   chevronPosition: "right",
   variant: "default",
   chevronSize: "auto",
-  chevronIconSize: 16
+  chevronIconSize: 16,
+  keepMountedMode: "activity"
 }
 
 type Resolved<Msg, Multiple extends boolean> = AccordionOptions<Msg, Multiple> & {
@@ -165,10 +171,13 @@ export const accordionVars = (
 })
 
 /** Mantine's `Accordion.Chevron`. */
-export const AccordionChevron = <Msg>(h: Html.H<Msg>, options: { readonly size?: number | string | undefined } = {}) =>
+export const AccordionChevron = <Msg>(
+  h: Html.H<Msg>,
+  options: { readonly size?: number | string | undefined; readonly style?: Html.Style | undefined } = {}
+) =>
   h.svg
     .attrs({ viewBox: "0 0 15 15", fill: "none", xmlns: "http://www.w3.org/2000/svg" })
-    .style({ width: rem(options.size ?? 16), height: rem(options.size ?? 16), display: "block" })
+    .style({ ...options.style, width: rem(options.size ?? 16), height: rem(options.size ?? 16), display: "block" })
     .children(
       h.path.attrs({
         d: "M3.13523 6.15803C3.3241 5.95657 3.64052 5.94637 3.84197 6.13523L7.5 9.56464L11.158 6.13523C11.3595 5.94637 11.6759 5.95657 11.8648 6.15803C12.0536 6.35949 12.0434 6.67591 11.842 6.86477L7.84197 10.6148C7.64964 10.7951 7.35036 10.7951 7.15803 10.6148L3.15803 6.86477C2.95657 6.67591 2.94637 6.35949 3.13523 6.15803Z",
@@ -178,29 +187,26 @@ export const AccordionChevron = <Msg>(h: Html.H<Msg>, options: { readonly size?:
       })
     )
 
-/** The kit item's parts, as the port uses them. */
-interface KitItemParts {
-  readonly open: boolean
-  readonly disabled: boolean
-  readonly mounted: boolean
-  readonly transitionStatus: "starting" | "ending" | null
-  readonly root: <B>(element: B) => B
-  readonly header: <B>(element: B) => B
-  readonly trigger: <B>(element: B) => B
-  readonly panel: <B>(element: B) => B | undefined
+const PANEL_MARK = "data-mantine-accordion-panel"
+
+const present = (input: unknown): boolean => input !== undefined && input !== null && input !== false && input !== ""
+
+interface Context<Msg> {
+  readonly h: Html.H<Msg>
+  readonly props: Resolved<Msg, boolean>
+  readonly getStyles: GetStyles<AccordionSelector>
+  readonly uid: string
+  readonly isActive: (value: string) => boolean
+  readonly toggle: (value: string) => NoInfer<Msg> | undefined
 }
 
-const present = (input: unknown): boolean => input !== undefined && input !== null && input !== false
-
-const makeItemParts = <Msg>(
-  h: Html.H<Msg>,
-  props: Resolved<Msg, boolean>,
-  getStyles: GetStyles<AccordionSelector>,
-  ids: { readonly control: string; readonly panel: string },
-  kit: KitItemParts
-) => {
+const makeItemParts = <Msg>(ctx: Context<Msg>, value: string) => {
+  const { h, props, getStyles, uid } = ctx
   const { theme, variant, chevronPosition } = props
-  const active = kit.open
+  const active = ctx.isActive(value)
+  const controlId = `${uid}-control-${value}`
+  const regionId = `${uid}-panel-${value}`
+  const panels: Array<AccordionPanelOptions> = []
 
   const control = (options: AccordionControlOptions<Msg> = {}) => {
     const controlStyles = getStyles("control", { variant, className: options.className, style: options.style })
@@ -210,19 +216,25 @@ const makeItemParts = <Msg>(
       classes: UnstyledButtonClasses,
       props: { theme, unstyled: props.unstyled, className: controlStyles.className }
     })("root", { focusable: true })
-    const button = kit.trigger(
-      applyBox(h.button, { ...controlStyles, className: unstyled.className }, {
-        mod: ["accordion-control", { active, "chevron-position": chevronPosition, disabled: kit.disabled }, options.mod],
-        theme
-      }).attrs({ type: "button", "aria-controls": ids.panel, id: ids.control })
-    ).attr("aria-controls", ids.panel)
-    const chevron = options.chevron !== undefined
-      ? options.chevron
-      : props.chevron === null
+    const disabled = options.disabled === true
+    let button = applyBox(h.button, { ...controlStyles, className: unstyled.className }, {
+      mod: ["accordion-control", { active, "chevron-position": chevronPosition, disabled }, options.mod],
+      theme,
+      attrs: {
+        type: "button",
+        "aria-expanded": active ? "true" : "false",
+        "aria-controls": regionId,
+        id: controlId
+      }
+    }).disabled(disabled)
+    const message = disabled ? undefined : ctx.toggle(value)
+    if (message !== undefined) button = button.on("click", message)
+    const defaultChevron = props.chevron === null
       ? null
-      : props.chevron !== undefined
+      : present(props.chevron)
       ? props.chevron
       : AccordionChevron(h, { size: props.chevronIconSize })
+    const chevron = present(options.chevron) ? options.chevron : defaultChevron
     const label = styled(h.span, getStyles, "label")
     return label.forward((labelNode) => {
       const content = button.children(
@@ -233,60 +245,71 @@ const makeItemParts = <Msg>(
         present(options.icon) &&
           styled(h.span, getStyles, "icon", { mod: { "chevron-position": chevronPosition } }).children(options.icon)
       )
-      if (props.order === undefined) return content
+      if (typeof props.order !== "number") return content
       const heading = h[`h${props.order}`] as typeof h.h2
-      return kit.header(styled(heading, getStyles, "itemTitle")).children(content)
+      return styled(heading, getStyles, "itemTitle").children(content)
     })
   }
 
+  // `item.panel` returns the content element, marked; `accordion.item` puts
+  // each marked element into its Collapse once the item is built, since the
+  // Collapse is a child component and `forward` only wraps elements.
   const panel = (options: AccordionPanelOptions = {}) => {
-    const panelStyles = getStyles("panel", { className: options.className, style: options.style })
-    const style = collapseStyle({
-      opened: active,
-      mounted: kit.mounted,
-      transitionStatus: kit.transitionStatus,
-      transitionDuration: props.transitionDuration ?? 200
-    })
-    const outer = kit.panel(
-      applyBox(h.div, { ...panelStyles, style: mergeCollapseStyle(style, panelStyles.style) as Record<string, string> })
-        .attrs({ role: "region", id: ids.panel, "aria-labelledby": ids.control })
-    )!.attrs({ "aria-hidden": active ? "false" : "true", inert: active ? undefined : "" })
-    return styled(h.div, getStyles, "content").forward((content) => outer.children(content))
+    const mark = String(panels.length)
+    panels.push(options)
+    return styled(h.div, getStyles, "content").attr(PANEL_MARK, mark)
   }
 
-  return { value: ids, active, disabled: kit.disabled, control, panel }
+  const wrapPanel = (content: View.Element<Msg, never>, options: AccordionPanelOptions) => {
+    const panelStyles = getStyles("panel", { className: options.className, style: options.style })
+    const { [PANEL_MARK]: _mark, ...attrs } = content.attrs
+    return Collapse(h, {
+      key: `${uid}-${value}`,
+      expanded: active,
+      transitionDuration: props.transitionDuration ?? 200,
+      className: panelStyles.className,
+      style: panelStyles.style as Html.Style,
+      id: regionId,
+      attrs: { role: "region", "aria-labelledby": controlId, ...panelStyles.attributes },
+      keepMounted: options.keepMounted ?? props.keepMounted,
+      keepMountedMode: options.keepMountedMode ?? props.keepMountedMode,
+      theme,
+      children: { ...content, attrs } as unknown as View.Input<Msg>
+    })
+  }
+
+  /** Replaces the marked content elements below `node` with their panels. */
+  const placePanels = (node: View.Node<Msg, never>): View.Node<Msg, never> => {
+    if (node._tag !== "Element") return node
+    const mark = node.attrs[PANEL_MARK]
+    if (mark !== undefined) return wrapPanel(node, panels[Number(mark)] ?? {}) as unknown as View.Node<Msg, never>
+    let changed = false
+    const children = node.children.map((child) => {
+      const next = placePanels(child)
+      changed ||= next !== child
+      return next
+    })
+    return changed ? { ...node, children } : node
+  }
+
+  return { value, active, control, panel, placePanels }
 }
 
 /** What `accordion.item`'s view gets: Mantine's `Accordion.Control` and `Accordion.Panel`. */
 export type AccordionItemParts<Msg> = ReturnType<typeof makeItemParts<Msg>>
 
-const makeParts = <Msg>(
-  h: Html.H<Msg>,
-  props: Resolved<Msg, boolean>,
-  getStyles: GetStyles<AccordionSelector>,
-  uid: string,
-  isActive: (value: string) => boolean
-) => {
-  const item = (options: AccordionItemOptions, view: (item: AccordionItemParts<Msg>) => View.Input<Msg>) =>
-    KitAccordionItem(h, {
-      key: options.value,
-      props: { value: options.value, ...(options.disabled === undefined ? {} : { disabled: options.disabled }) },
-      view: (kitItem) => {
-        const kit = kitItem as unknown as KitItemParts
-        const parts = makeItemParts(h, props, getStyles, {
-          control: `${uid}-control-${options.value}`,
-          panel: `${uid}-panel-${options.value}`
-        }, kit)
-        return kit.root(
-          applyBox(
-            h.div,
-            getStyles("item", { variant: props.variant, className: options.className, style: options.style }),
-            { mod: [{ active: isActive(options.value) }, options.mod], theme: props.theme }
-          )
-        ).children(view(parts))
-      }
-    })
-  return { item }
+const makeParts = <Msg>(ctx: Context<Msg>) => {
+  const item = (options: AccordionItemOptions, view: (item: AccordionItemParts<Msg>) => View.Input<Msg>) => {
+    const parts = makeItemParts(ctx, options.value)
+    return applyBox(
+      ctx.h.div,
+      ctx.getStyles("item", { variant: ctx.props.variant, className: options.className, style: options.style }),
+      { mod: [{ active: ctx.isActive(options.value) }, options.mod], theme: ctx.props.theme }
+    )
+      .forward((node) => parts.placePanels(View.build(node, [])) as View.Element<Msg, never>)
+      .children(view(parts))
+  }
+  return { item, isItemActive: ctx.isActive }
 }
 
 /** What `view` gets: `item(options, view)`, Mantine's `Accordion.Item`. */
@@ -307,23 +330,35 @@ export const Accordion = <Msg, Multiple extends boolean = false>(
     props,
     varsResolver: accordionVars
   })
-  const multiple = props.multiple === true
   const raw = props.value as string | null | ReadonlyArray<string>
-  const value: ReadonlyArray<string> = Array.isArray(raw) ? raw : raw === null ? [] : [raw as string]
   const uid = props.id ?? h.id("mantine-Accordion", props.key)
-  const onChange = props.onChange as ((value: string | null | ReadonlyArray<string>) => Msg | undefined) | undefined
-  return KitAccordion(h, {
-    ...(props.key === undefined ? {} : { key: props.key }),
-    props: { value, multiple, keepMounted: true },
-    onEmit: {
-      Toggled: ({ value: next }) => onChange?.(multiple ? next : next[0] ?? null)
-    },
-    view: (accordion) =>
-      accordion.root(
-        applyBox(h.div, getStyles("root"), { variant: props.variant, mod: props.mod, box: props, theme: props.theme })
-          .attrs({ id: uid, "data-accordion": "true" })
-      ).children(
-        props.view(makeParts(h, props as Resolved<Msg, boolean>, getStyles, uid, (item) => value.includes(item)))
-      )
+  const onChange = props.onChange as ((value: string | null | ReadonlyArray<string>) => NoInfer<Msg> | undefined) | undefined
+  const isActive = (item: string) => Array.isArray(raw) ? raw.includes(item) : item === raw
+  // Mantine's handleItemChange.
+  const toggle = (item: string): Msg | undefined => {
+    if (!Array.isArray(raw) && props.disableCollapse === true && item === raw) return undefined
+    const next = Array.isArray(raw)
+      ? raw.includes(item) ? raw.filter((selected) => selected !== item) : [...raw, item]
+      : item === raw
+      ? null
+      : item
+    return onChange?.(next)
+  }
+  const ctx: Context<Msg> = { h, props: props as Resolved<Msg, boolean>, getStyles, uid, isActive, toggle }
+  return applyBox(h.div, getStyles("root"), {
+    variant: props.variant,
+    mod: props.mod,
+    box: props,
+    theme: props.theme,
+    attrs: { id: uid, "data-accordion": "true" }
   })
+    .onMount(HandleScopedKeys({
+      siblingSelector: "[data-accordion-control]",
+      parentSelector: "[data-accordion]",
+      activateOnFocus: false,
+      loop: props.loop !== false,
+      orientation: "vertical",
+      dir: "rtl"
+    }))
+    .children(props.view(makeParts(ctx)))
 }

@@ -9,11 +9,14 @@
  *
  *   Group(h, { justify: "space-between", gap: "xs" }).children(a, b)
  *
- * Declared divergences: adjacent text children merge into one node in Effect
- * UI, so they count as one child for `--group-child-width`; a `style` chained
- * on the builder itself (rather than the `style` option) is replaced when
- * `grow` writes the root's style.
+ * Declared divergences: none.
+ *
+ * Not portable: Effect UI merges adjacent text children into one text node
+ * when they are added (`.children("a", "b")`), before Group can count them,
+ * so they count as one child for `--group-child-width` (React counts two;
+ * the browser lays them out as one flex item either way).
  */
+import { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { GroupClasses } from "../core/classes.ts"
 import {
@@ -58,6 +61,7 @@ export const groupVars = (
   childWidth?: string
 ) => ({
   root: {
+    // Written by `Group` once it knows the number of children.
     "--group-child-width": grow && preventGrowOverflow ? childWidth : undefined,
     "--group-gap": getSpacing(gap),
     "--group-align": align,
@@ -68,19 +72,28 @@ export const groupVars = (
 
 export const Group = <Msg>(h: Html.H<Msg>, options: GroupOptions = {}) => {
   const props = useProps("Group", defaultProps, options)
-  const styles = (childWidth: string | undefined) =>
-    createStyles<GroupSelector, typeof props>({
-      name: "Group",
-      classes: GroupClasses,
-      props,
-      varsResolver: (theme, p) => groupVars(theme, p, childWidth)
-    })("root")
-  const boxOptions = { variant: props.variant, mod: [{ grow: props.grow }, props.mod], box: props, theme: props.theme }
-  if (!(props.grow && props.preventGrowOverflow)) return applyBox(h.div, styles(undefined), boxOptions)
-  return h.div.forward((node) => {
-    const count = node.content?.length ?? 0
+  const getStyles = createStyles<GroupSelector, typeof props>({
+    name: "Group",
+    classes: GroupClasses,
+    props,
+    varsResolver: groupVars
+  })
+  const root = applyBox(h.div, getStyles("root"), {
+    variant: props.variant,
+    mod: [{ grow: props.grow }, props.mod],
+    box: props,
+    theme: props.theme
+  })
+  if (!(props.grow && props.preventGrowOverflow)) return root
+  // `--group-child-width` needs the number of children, known once the
+  // builder is built. It goes in front of the root's inline style, so the
+  // caller's `style` (option or chained) still wins, as in Mantine.
+  return root.forward((node) => {
+    const element = View.build(node, [])
+    const count = element.children.length
     const gap = getSpacing(props.gap ?? "md")
-    const childWidth = `calc(${100 / count}% - (${gap} - ${gap} / ${count}))`
-    return applyBox(node, styles(childWidth), boxOptions)
+    const childWidth = `--group-child-width:calc(${100 / count}% - (${gap} - ${gap} / ${count}))`
+    const style = element.attrs.style
+    return { ...element, attrs: { ...element.attrs, style: style ? `${childWidth};${style}` : childWidth } }
   })
 }

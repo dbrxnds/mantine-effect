@@ -4,13 +4,14 @@
  * Upstream: `@mantine/core/components/ColorSwatch`. Same DOM
  * (`root > alphaOverlay [shadowOverlay] colorOverlay childrenOverlay`),
  * classes, data attributes and CSS variables. Returns the children overlay:
- * `.children(...)` lands where Mantine puts `children`. With `onPress` the
- * root is a `<button type="button">` (Mantine's `component="button"`).
+ * `.children(...)` lands where Mantine puts `children`. Polymorphic:
+ * `component` takes a tag name or a builder, `renderRoot` maps the styled
+ * root. With `onPress` and no `component`, the root is a
+ * `<button type="button">` (Mantine's `component="button" type="button"`).
  *
  *   ColorSwatch(h, { color: "#ff6b6b", size: 24 })
  *
- * Declared divergences: `component` (polymorphism) other than a button
- * through `onPress` isn't supported.
+ * Declared divergences: none.
  */
 import type { Html } from "@effect/ui/html"
 import { ColorSwatchClasses } from "../core/classes.ts"
@@ -24,10 +25,13 @@ import {
   useProps
 } from "../core/styles.ts"
 import { getRadius, type MantineRadius, rem } from "../core/units.ts"
+import { type AnyElement, type PolymorphicProps, polymorphicRoot, renderRootWith } from "./UnstyledButton.ts"
 
 export type ColorSwatchSelector = "root" | "alphaOverlay" | "shadowOverlay" | "colorOverlay" | "childrenOverlay"
 
-export interface ColorSwatchOptions<Msg> extends BoxProps, StylesApiProps<ColorSwatchSelector>, ThemeProps {
+export interface ColorSwatchOptions<Msg>
+  extends BoxProps, StylesApiProps<ColorSwatchSelector>, ThemeProps, PolymorphicProps<Msg>
+{
   /** Any CSS color. */
   readonly color: string
   /** Width and height in px or any CSS length. */
@@ -36,7 +40,7 @@ export interface ColorSwatchOptions<Msg> extends BoxProps, StylesApiProps<ColorS
   /** Inner shadow. Defaults to `true`. */
   readonly withShadow?: boolean | undefined
   readonly variant?: string | undefined
-  /** Renders a `<button type="button">` that sends this message. */
+  /** The message a press sends; without `component`, the root is a `<button type="button">`. */
   readonly onPress?: NoInfer<Msg> | undefined
   readonly "aria-label"?: string | undefined
 }
@@ -70,12 +74,13 @@ export const ColorSwatch = <Msg>(h: Html.H<Msg>, options: ColorSwatchOptions<Msg
       theme: props.theme,
       attrs: { "aria-label": props["aria-label"] }
     }
-    if (props.onPress !== undefined) {
-      return applyBox(h.button, getStyles("root", { focusable: true }), boxOptions)
-        .attr("type", "button")
-        .on("click", props.onPress)
-        .children(...content)
-    }
-    return applyBox(h.div, getStyles("root", { focusable: true }), boxOptions).children(...content)
+    const button = props.onPress !== undefined && props.component === undefined
+    const root = applyBox(
+      button ? h.button.attr("type", "button") : polymorphicRoot(h, props.component, "div"),
+      getStyles("root", { focusable: true }),
+      boxOptions
+    ).children(...content)
+    const pressable: AnyElement<Msg> = props.onPress !== undefined ? root.on("click", props.onPress) : root
+    return renderRootWith(pressable, props.renderRoot)
   })
 }

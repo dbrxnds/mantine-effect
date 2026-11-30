@@ -1,16 +1,23 @@
 /**
- * Button — Mantine `Button` (and `UnstyledButton`) on Effect UI.
+ * Button — Mantine `Button` on Effect UI.
  *
  * Upstream: `@mantine/core/components/Button`. Same DOM
  * (`root > [loader] + inner > [section] label [section]`), classes, data
  * attributes and CSS variables, so Mantine's CSS styles it unchanged.
  *
- * Here: a native `<button>` whose click sends `onPress`, as Mantine's. The
- * `@effect/ui-kit` `Button` isn't used: it writes `data-disabled` while
- * `loading`, which Mantine's CSS reads as disabled. `focusableWhenDisabled`
- * keeps the kit's behavior (`aria-disabled`, cancelled clicks, no native
- * `disabled`) for a tooltip on a disabled button. With `href` the root is an
- * `<a>`, as Mantine's `component="a"`.
+ * Here: a native `<button>` (Mantine's `UnstyledButton`) whose click sends
+ * `onPress`. The `@effect/ui-kit` `Button` isn't used: it writes
+ * `data-disabled` while `loading`, which Mantine's CSS reads as disabled.
+ * The loader enters and leaves with Mantine's 150ms transition through the
+ * headless `Transition` when the button has a `key` (the Transition is a
+ * child component, which Effect UI identifies by key). Without one, the
+ * loader renders in its settled state, as Mantine's server render does, so
+ * any number of keyless buttons can share a parent.
+ *
+ * Polymorphic, as Mantine's: `component` takes a tag name or a builder
+ * (`component: h.a.attr("href", "/docs")`, `component: menu.trigger(h.button)`),
+ * `renderRoot` maps the styled root (`(root) => tooltip.trigger(root)`);
+ * `href` is a shorthand for an `<a>`.
  *
  * The returned builder is the label: `.children(...)` lands where Mantine
  * puts `children`. Root classes, style and attributes go through the
@@ -18,14 +25,16 @@
  *
  *   Button(h, { variant: "light", color: "red", onPress: Msg.ClickedDelete() }).children("Delete")
  *
- * Declared divergences: the loader appears without Mantine's 150ms
- * enter/leave transition; Mantine leaks `justify` onto the DOM as an
- * attribute, the port only writes `--button-justify`.
+ * Declared divergences:
+ * - Identity is explicit (rule 5): without `key`, no loader animation.
+ * - Mantine's bug (rule 6): Mantine leaks `justify` onto the DOM as an
+ *   attribute; the port only writes `--button-justify`.
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { ButtonClasses, UnstyledButtonClasses } from "../core/classes.ts"
-import type { MantineGradient } from "../core/theme.ts"
+import { ButtonClasses } from "../core/classes.ts"
+import type { MantineGradient, MantineTheme } from "../core/theme.ts"
+import { getTransitionStyles, type MantineTransitionStyles } from "../core/transitionStyles.ts"
 import {
   applyBox,
   type BoxProps,
@@ -37,6 +46,14 @@ import {
 } from "../core/styles.ts"
 import { getFontSize, getRadius, getSize, type MantineRadius, type MantineSize, rem } from "../core/units.ts"
 import { Loader, type LoaderOptions } from "./Loader.ts"
+import { Transition } from "./Transition.ts"
+import {
+  type AnyElement,
+  type PolymorphicProps,
+  renderRootWith,
+  unstyledButtonRoot,
+  unstyledButtonStyles
+} from "./UnstyledButton.ts"
 
 export type ButtonVariant =
   | "filled"
@@ -53,7 +70,7 @@ export type ButtonSize = MantineSize | `compact-${MantineSize}` | (string & {})
 
 export type ButtonSelector = "root" | "inner" | "loader" | "section" | "label"
 
-export interface ButtonOptions<Msg> extends BoxProps, StylesApiProps<ButtonSelector>, ThemeProps {
+export interface ButtonOptions<Msg> extends BoxProps, StylesApiProps<ButtonSelector>, ThemeProps, PolymorphicProps<Msg> {
   readonly size?: ButtonSize | undefined
   /** Theme color key or any CSS color. Defaults to `theme.primaryColor`. */
   readonly color?: string | undefined
@@ -65,8 +82,12 @@ export interface ButtonOptions<Msg> extends BoxProps, StylesApiProps<ButtonSelec
   readonly radius?: MantineRadius | undefined
   readonly gradient?: Partial<MantineGradient> | undefined
   readonly disabled?: boolean | undefined
-  /** Keeps the button focusable while disabled (`aria-disabled` instead of `disabled`). */
-  readonly focusableWhenDisabled?: boolean | undefined
+  /**
+   * Mantine's `data-disabled`: looks disabled but stays focusable (for a
+   * tooltip on a disabled button). Its clicks are cancelled and send nothing.
+   */
+  readonly "data-disabled"?: boolean | undefined
+  /** Shows the loader and disables the button. A boolean mounts the loader's transition. */
   readonly loading?: boolean | undefined
   readonly loaderProps?: LoaderOptions | undefined
   readonly autoContrast?: boolean | undefined
@@ -76,9 +97,22 @@ export interface ButtonOptions<Msg> extends BoxProps, StylesApiProps<ButtonSelec
   readonly onPress?: NoInfer<Msg> | undefined
   /** Renders the root as a link, as Mantine's `component="a" href=…`. */
   readonly href?: string | undefined
+  /**
+   * Animates the loader: mounts its Transition child under this key. Without
+   * one the loader shows in its settled state (no enter/exit animation).
+   */
+  readonly key?: string | undefined
 }
 
-export const buttonVars = (theme: ButtonOptions<unknown>["theme"] & {}, props: ButtonOptions<unknown>) => {
+/** Mantine's `loaderTransition`. */
+export const buttonLoaderTransition: MantineTransitionStyles = {
+  in: { opacity: 1, transform: `translate(-50%, calc(-50% + ${rem(1)}))` },
+  out: { opacity: 0, transform: "translate(-50%, -200%)" },
+  common: { transformOrigin: "center" },
+  transitionProperty: "transform, opacity"
+}
+
+export const buttonVars = (theme: MantineTheme, props: ButtonOptions<any>) => {
   const { radius, color, gradient, variant, size, justify, autoContrast } = props
   const colors = theme.variantColorResolver({
     color: color || theme.primaryColor,
@@ -103,72 +137,100 @@ export const buttonVars = (theme: ButtonOptions<unknown>["theme"] & {}, props: B
   }
 }
 
+const present = (input: unknown): boolean => input !== undefined && input !== null && input !== false && input !== ""
+
+/**
+ * Mantine's `<Transition mounted={loading}>` around a loader `<span>`,
+ * shared by Button and ActionIcon: nothing unless `loading` is a boolean.
+ *
+ * With a `key`, a keyed `Transition` child runs the 150ms enter and exit.
+ * Without one (PORTING rule 5: a repeated view function can't invent an
+ * identity), the loader renders in its settled state, as Mantine's server
+ * render shows it: the "in" styles while loading, nothing otherwise.
+ */
+export const loaderTransition = <Msg>(
+  h: Html.H<Msg>,
+  options: {
+    readonly key: string | undefined
+    readonly loading: boolean | undefined
+    readonly transition: MantineTransitionStyles | string
+    readonly loader: (style: Html.Style) => View.Input<Msg>
+  }
+): View.Input<Msg> => {
+  if (typeof options.loading !== "boolean") return undefined
+  if (options.key === undefined) {
+    return options.loading
+      ? options.loader(
+        getTransitionStyles({ transition: options.transition, state: "entered", duration: 150, timingFunction: "ease" })
+      )
+      : undefined
+  }
+  // Transition's inferred requirements are `unknown` (reported); it needs none.
+  return Transition(h, {
+    key: options.key,
+    props: { mounted: options.loading, transition: options.transition, duration: 150 },
+    view: (transition) => transition.shouldRender ? options.loader(transition.styles) as any : h.text("")
+  }) as unknown as View.Child<Msg, never>
+}
+
 export const Button = <Msg>(h: Html.H<Msg>, options: ButtonOptions<Msg> = {}) => {
   const props = useProps("Button", null, options)
   const { theme, disabled, loading } = props
+  const dataDisabled = props["data-disabled"] === true
   const getStyles = createStyles<ButtonSelector, typeof props>({
     name: "Button",
     classes: ButtonClasses,
     props,
     varsResolver: buttonVars
   })
-  const button = getStyles("root", { active: !disabled && !loading })
   // Button renders UnstyledButton with its root class, which prepends the
   // focus class and appends UnstyledButton's own.
-  const unstyled = createStyles<"root", ThemeProps & StylesApiProps<"root"> & BoxProps>({
-    name: "UnstyledButton",
-    classes: UnstyledButtonClasses,
-    props: { theme, unstyled: props.unstyled, className: button.className }
-  })("root", { focusable: true })
-  const rootStyles = { ...button, className: unstyled.className }
+  const rootStyles = unstyledButtonStyles(getStyles("root", { active: !disabled && !loading && !dataDisabled }), {
+    theme,
+    unstyled: props.unstyled
+  })
   const mod = [{
-    disabled,
+    disabled: disabled || dataDisabled,
     loading,
     block: props.fullWidth,
-    "with-left-section": props.leftSection !== undefined && props.leftSection !== null && props.leftSection !== false,
-    "with-right-section": props.rightSection !== undefined && props.rightSection !== null &&
-      props.rightSection !== false
+    "with-left-section": present(props.leftSection),
+    "with-right-section": present(props.rightSection)
   }, props.mod]
-  const boxOptions = { variant: props.variant, size: props.size, mod, box: props, theme }
 
   const label = styled(h.span, getStyles, "label", { mod: { loading } })
   return label.forward((labelNode) => {
-    const content = [
-      loading === true &&
-      styled(h.span, getStyles, "loader", {
-        style: {
-          transitionProperty: "transform, opacity",
-          WebkitBackfaceVisibility: "hidden",
-          transitionDuration: "150ms",
-          transitionTimingFunction: "ease",
-          transformOrigin: "center",
-          opacity: "1",
-          transform: `translate(-50%, calc(-50% + ${rem(1)}))`
-        }
-      }).attr("aria-hidden", "true").children(
-        Loader(h, { color: "var(--button-color)", size: "calc(var(--button-height) / 1.8)", theme, ...props.loaderProps })
-      ),
+    const root = applyBox(
+      unstyledButtonRoot(h, {
+        component: props.component,
+        href: props.href,
+        type: props.type,
+        disabled: disabled === true || loading === true
+      }),
+      rootStyles,
+      { variant: props.variant, size: props.size, mod, box: props, theme }
+    ).children(
+      loaderTransition(h, {
+        key: props.key,
+        loading,
+        transition: buttonLoaderTransition,
+        loader: (style) =>
+          styled(h.span, getStyles, "loader", { style }).attr("aria-hidden", "true").children(
+            Loader(h, { color: "var(--button-color)", size: "calc(var(--button-height) / 1.8)", theme, ...props.loaderProps })
+          )
+      }),
       styled(h.span, getStyles, "inner").children(
-        props.leftSection !== undefined && props.leftSection !== null && props.leftSection !== false &&
+        present(props.leftSection) &&
           styled(h.span, getStyles, "section", { mod: { position: "left" } }).children(props.leftSection),
         labelNode,
-        props.rightSection !== undefined && props.rightSection !== null && props.rightSection !== false &&
+        present(props.rightSection) &&
           styled(h.span, getStyles, "section", { mod: { position: "right" } }).children(props.rightSection)
       )
-    ]
-    if (props.href !== undefined) {
-      return applyBox(h.a, rootStyles, boxOptions).attr("href", props.href).children(...content)
-    }
-    const focusable = disabled === true && props.focusableWhenDisabled === true
-    const root = applyBox(h.button, rootStyles, boxOptions)
-      .attrs({ type: props.type ?? "button", "aria-disabled": focusable ? "true" : undefined })
-      .disabled((disabled === true && !focusable) || loading === true)
-      .children(...content)
-    // A focusable disabled button keeps its clicks, so it cancels them.
-    return focusable
+    )
+    const pressable: AnyElement<Msg> = dataDisabled
       ? root.on("click", () => undefined, { preventDefault: "always" })
       : !disabled && !loading && props.onPress !== undefined
       ? root.on("click", props.onPress)
       : root
+    return renderRootWith(pressable, props.renderRoot)
   })
 }

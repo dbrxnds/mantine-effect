@@ -3,7 +3,7 @@
  * Effect UI.
  *
  * Upstream: `@mantine/core/components/Timeline`. Same DOM
- * (`root > item > (itemBullet, itemBody > ([itemTitle], itemContent))`),
+ * (`root > item > ([itemOpposite | itemBody], itemBullet, [itemBody | itemOpposite])`),
  * classes, data attributes and CSS variables.
  *
  * Mantine's Timeline clones its children to tell each item its index,
@@ -14,10 +14,10 @@
  * explicitly; it returns the item's content builder (`.children(...)` lands
  * where Mantine puts an item's `children`).
  *
- * Declared divergences: items are an `items` option rather than children
- * (no React `Children`/`cloneElement`). A lone `TimelineItem` takes the
- * Styles API props Mantine would read from the Timeline's context
- * (`classNames`, `styles`, `unstyled`) in its own options.
+ * Declared divergences (composition, rule 2): items are an `items`
+ * option rather than children (no React `Children`/`cloneElement`). A lone
+ * `TimelineItem` takes the Styles API props Mantine would read from the
+ * Timeline's context (`classNames`, `styles`, `unstyled`) in its own options.
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -35,7 +35,7 @@ import {
 } from "../core/styles.ts"
 import { getRadius, type MantineRadius, rem } from "../core/units.ts"
 
-export type TimelineSelector = "root" | "item" | "itemBody" | "itemTitle" | "itemBullet" | "itemContent"
+export type TimelineSelector = "root" | "item" | "itemBody" | "itemTitle" | "itemBullet" | "itemContent" | "itemOpposite"
 export type TimelineItemSelector = Exclude<TimelineSelector, "root">
 
 export interface TimelineItemOptions<Msg> extends BoxProps, StylesApiProps<TimelineItemSelector>, ThemeProps {
@@ -52,6 +52,10 @@ export interface TimelineItemOptions<Msg> extends BoxProps, StylesApiProps<Timel
   readonly lineActive?: boolean | undefined
   /** Bullet side. A Timeline sets it from its own `align`. */
   readonly align?: "left" | "right" | undefined
+  /** Content on the other side of the bullet; any item with one sets the Timeline's `data-opposite`. */
+  readonly opposite?: View.Input<Msg> | undefined
+  /** Swaps the sides of the body and the opposite content. */
+  readonly alternate?: boolean | undefined
   /** The item's content, when the item is given to `Timeline` as data. */
   readonly children?: View.Input<Msg> | undefined
 }
@@ -74,7 +78,7 @@ export interface TimelineOptions<Msg> extends BoxProps, StylesApiProps<TimelineS
   readonly autoContrast?: boolean | undefined
 }
 
-export const timelineVars = (theme: MantineTheme, props: TimelineOptions<unknown>) => {
+export const timelineVars = (theme: MantineTheme, props: TimelineOptions<any>) => {
   const { bulletSize, lineWidth, radius, color, autoContrast } = props
   return {
     root: {
@@ -105,29 +109,38 @@ const timelineItem = <Msg>(
       style: { ...item.styles?.[selector], ...extra.style }
     })
   const content = applyBox(h.div, own("itemContent"))
-  return content.forward((contentNode) =>
-    applyBox(
+  const bodyFirst = (state.align === "left" && !!item.alternate) || (state.align === "right" && !item.alternate)
+  return content.forward((contentNode) => {
+    const opposite = item.opposite !== undefined && item.opposite !== null &&
+      applyBox(h.div, own("itemOpposite")).children(item.opposite)
+    const body = applyBox(h.div, own("itemBody")).children(
+      present(item.title) && applyBox(h.div, own("itemTitle")).children(item.title),
+      contentNode
+    )
+    return applyBox(
       h.div,
       own("item", {
         className: item.className,
         style: {
-          "--tli-radius": item.radius ? getRadius(item.radius) : undefined,
+          "--tli-radius": item.radius !== undefined ? getRadius(item.radius) : undefined,
           "--tli-color": item.color ? getThemeColor(item.color, theme) : undefined,
           "--tli-border-style": item.lineVariant || undefined,
           ...item.style
         } as Html.Style
       }),
-      { mod: [{ "line-active": state.lineActive, active: state.active }, item.mod], box: item, theme }
+      {
+        mod: [{ "line-active": state.lineActive, active: state.active, alternate: item.alternate }, item.mod],
+        box: item,
+        theme
+      }
     ).children(
+      bodyFirst ? body : opposite,
       applyBox(h.div, own("itemBullet"), {
         mod: { "with-child": present(item.bullet), align: state.align, active: state.active }
       }).children(item.bullet),
-      applyBox(h.div, own("itemBody")).children(
-        present(item.title) && applyBox(h.div, own("itemTitle")).children(item.title),
-        contentNode
-      )
+      bodyFirst ? opposite : body
     )
-  )
+  })
 }
 
 export const TimelineItem = <Msg>(h: Html.H<Msg>, options: TimelineItemOptions<Msg> = {}) => {
@@ -155,7 +168,8 @@ export const Timeline = <Msg>(h: Html.H<Msg>, options: TimelineOptions<Msg> = {}
     varsResolver: timelineVars
   })
   const items = props.items ?? []
-  return applyBox(h.div, getStyles("root"), { mod: [{ align }, props.mod], box: props, theme }).children(
+  const hasOpposite = items.some((item) => item.opposite !== undefined && item.opposite !== null)
+  return applyBox(h.div, getStyles("root"), { mod: [{ align, opposite: hasOpposite }, props.mod], box: props, theme }).children(
     items.map((options, index) => {
       const item = useProps("TimelineItem", null, { ...options, theme })
       return timelineItem(h, getStyles, item, {

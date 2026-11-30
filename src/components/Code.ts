@@ -7,8 +7,10 @@
  *
  *   Code(h, { block: true }).children(source)
  *
- * Declared divergences: with `block` the builder's static type is still the
- * `<code>` one.
+ * With `block` the builder's static type is still the `<code>` one (the
+ * element is a `<pre>`).
+ *
+ * Declared divergences: none.
  */
 import type { Html } from "@effect/ui/html"
 import { getThemeColor } from "../core/color.ts"

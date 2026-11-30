@@ -2,7 +2,7 @@
  * SemiCircleProgress — Mantine `SemiCircleProgress` on Effect UI.
  *
  * Upstream: `@mantine/core/components/SemiCircleProgress`. Same DOM
- * (`root > [p.label] svg > (circle.emptySegment, circle.filledSegment)`),
+ * (`root > [div.label] svg > (circle.emptySegment, circle.filledSegment)`),
  * classes, SVG attributes and CSS variables. Returns the root builder.
  *
  *   SemiCircleProgress(h, { value: 40, label: "40%", filledSegmentColor: "teal" })
@@ -92,7 +92,7 @@ export const SemiCircleProgress = <Msg>(h: Html.H<Msg>, options: SemiCircleProgr
   const filled = clamp(props.value, 0, 100) * (circumference / 100)
   const circle = (selector: "emptySegment" | "filledSegment", stroke: string, offset: number) =>
     styled(h.circle, getStyles, selector, {
-      style: { strokeDashoffset: String(offset) },
+      style: { strokeDashoffset: String(offset), strokeOpacity: selector === "filledSegment" && offset === 0 ? "0" : undefined },
       attrs: {
         cx: center,
         cy: center,
@@ -106,10 +106,10 @@ export const SemiCircleProgress = <Msg>(h: Html.H<Msg>, options: SemiCircleProgr
   const label = props.label
   return applyBox(h.div, getStyles("root"), { size, mod: props.mod, box: props, theme: props.theme }).children(
     label !== undefined && label !== null && label !== false && label !== "" &&
-      styled(h.p, getStyles, "label", {
+      styled(h.div, getStyles, "label", {
         attrs: { "data-position": props.labelPosition, "data-orientation": props.orientation }
       }).children(label),
-    styled(h.svg, getStyles, "svg", { attrs: { width: String(size), height: String(size / 2) } }).children(
+    styled(h.svg, getStyles, "svg", { attrs: { width: String(size), height: String(size / 2), viewBox: `0 0 ${size} ${size / 2}` } }).children(
       circle("emptySegment", "var(--scp-empty-segment-color)", circumference),
       circle("filledSegment", "var(--scp-filled-segment-color)", filled)
     )

@@ -9,8 +9,9 @@
  *
  *   Blockquote(h, { color: "blue", cite: "– Forrest Gump", icon: InfoIcon(h) }).children("Life is like…")
  *
- * Declared divergences: Mantine leaks `color` and `radius` onto the
- * `<blockquote>` as DOM attributes; the port only writes the variables.
+ * Declared divergences: Mantine's own bug (item 4): Mantine leaks `color` and
+ * `radius` onto the `<blockquote>` as DOM attributes; the port only writes the
+ * variables.
  */
 import { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -38,10 +39,12 @@ export interface BlockquoteOptions<Msg> extends BoxProps, StylesApiProps<Blockqu
   /** Icon size in px or any CSS length. Defaults to `48`. */
   readonly iconSize?: number | string | undefined
   readonly cite?: View.Input<Msg> | undefined
+  /** `text-wrap`. */
+  readonly textWrap?: "wrap" | "nowrap" | "balance" | "pretty" | "stable" | (string & {}) | undefined
   readonly variant?: string | undefined
 }
 
-export const blockquoteVars = (theme: MantineTheme, { color, iconSize, radius }: BlockquoteOptions<unknown>) => {
+export const blockquoteVars = (theme: MantineTheme, { color, iconSize, radius, textWrap }: BlockquoteOptions<unknown>) => {
   const dark = parseThemeColor({ color: color || theme.primaryColor, theme, colorScheme: "dark" })
   const light = parseThemeColor({ color: color || theme.primaryColor, theme, colorScheme: "light" })
   return {
@@ -50,7 +53,8 @@ export const blockquoteVars = (theme: MantineTheme, { color, iconSize, radius }:
       "--bq-bg-dark": rgba(dark.value, 0.06),
       "--bq-bd": getThemeColor(color, theme),
       "--bq-icon-size": rem(iconSize),
-      "--bq-radius": getRadius(radius)
+      "--bq-radius": getRadius(radius),
+      "--bq-text-wrap": textWrap
     }
   }
 }

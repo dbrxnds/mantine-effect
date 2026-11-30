@@ -3,7 +3,7 @@
  * optionally with a label.
  *
  * Upstream: `@mantine/core/components/Divider`. Same DOM
- * (`root[role=separator] > [span.label]`), classes, data attributes and CSS
+ * (`root[role=separator][aria-orientation] > [span.label]`), classes, data attributes and CSS
  * variables. The divider takes no children; the returned builder is its root.
  *
  *   Divider(h, { label: "Or continue with", labelPosition: "center", my: "md" })
@@ -65,7 +65,7 @@ export const Divider = <Msg>(h: Html.H<Msg>, options: DividerOptions<Msg> = {}) 
     mod: [{ orientation: props.orientation, "with-label": withLabel }, props.mod],
     box: props,
     theme: props.theme,
-    attrs: { role: "separator" }
+    attrs: { role: "separator", "aria-orientation": props.orientation }
   })
   return withLabel
     ? root.children(styled(h.span, getStyles, "label", { mod: { position: props.labelPosition } }).children(props.label))

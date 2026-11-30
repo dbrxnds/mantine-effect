@@ -5,19 +5,33 @@
  * Upstream: `@mantine/core/core/Box`. Same DOM, classes and attributes.
  * `component` picks the element, as Mantine's polymorphic `component` prop
  * does for a tag name (`Box(h, { component: "section" })`). The returned
- * builder is the root: `.children(...)` lands in it.
+ * builder is the root: `.children(...)` lands in it. Style props take
+ * responsive values (`mt: { base: "xs", md: "xl" }`) through
+ * `core/responsive.ts`'s generated rules.
  *
  *   Box(h, { component: "section", p: "md", bg: "gray.1", mod: { active: true } }).children("…")
  *
- * Declared divergences: `component` takes an HTML tag name, not a React
- * component; responsive (object) style prop values aren't supported (see
- * `core/styleProps.ts`), so Box never writes the `__m__-*` class and
- * `<style>` element Mantine adds for them; no `renderRoot`.
+ * Portal: Mantine's `Portal`/`OptionalPortal` move popups to `document.body`.
+ * Effect UI shows popups in the browser's top layer instead (the kit's
+ * `Popover`, `Dialog`, `Menu`…), so there is no `Portal` component; popup
+ * ports take Mantine's `withinPortal`/`portalProps` as no-ops.
  *
- * Also exports `boxElement`, the polymorphic `h[tag]` lookup the other
- * layout ports share.
+ * Declared divergences: none. (`component` names an HTML tag, the Effect UI
+ * builder for it; `renderRoot` is React's render prop, replaced by
+ * returning the builder.)
+ *
+ * Also exports the helpers the layout ports share: `boxElement` (the
+ * polymorphic `h[tag]` lookup), `mergeStylesApi` (a compound part's Styles
+ * API) and `responsiveVariables` (Mantine's `*Variables` components).
  */
 import type { Html } from "@effect/ui/html"
+import {
+  getSortedBreakpoints,
+  resolveResponsive,
+  type ResponsiveDeclarations,
+  stylesToString
+} from "../core/responsive.ts"
+import type { MantineTheme } from "../core/theme.ts"
 import {
   applyBox,
   type BoxProps,
@@ -93,3 +107,75 @@ export const mergeStylesApi = <Selector extends string>(
   }
   return { classNames, styles }
 }
+
+const djb2 = (input: string): string => {
+  let value = 5381
+  for (let i = 0; i < input.length; i++) value = ((value << 5) + value + input.charCodeAt(i)) & 4294967295
+  return (value >>> 0).toString(36)
+}
+
+/** What a component writes for its responsive variables. */
+export interface ResponsiveVariables {
+  /** Classes to add to the element. */
+  readonly className: string
+  /** Inline declarations to add to the element. */
+  readonly style: Readonly<Record<string, string>>
+  /** CSS for `InlineStyles` (first child of the root), or `""`. */
+  readonly css: string
+}
+
+/**
+ * Mantine's `SimpleGridVariables`/`GridVariables`/`GridColVariables`:
+ * declarations per breakpoint (`base` first) applied to one element.
+ *
+ * - Media queries on the theme's breakpoints use the generated rules of
+ *   `core/responsive.ts` (`resolveResponsive`).
+ * - `breakpoints` (Grid's own breakpoints) writes
+ *   `@media (min-width: <value>)` rules for those widths.
+ * - `container` writes `@container <container(key)>` rules instead.
+ *
+ * The last two are CSS for `InlineStyles`, on a class derived from the CSS.
+ */
+export const responsiveVariables = (
+  byBreakpoint: ResponsiveDeclarations,
+  theme: Pick<MantineTheme, "breakpoints">,
+  options: {
+    readonly breakpoints?: Readonly<Record<string, string>> | undefined
+    readonly container?: ((breakpoint: string) => string) | undefined
+  } = {}
+): ResponsiveVariables => {
+  const keys = Object.keys(byBreakpoint).filter((key) =>
+    key !== "base" && Object.values(byBreakpoint[key] ?? {}).some((value) => value !== undefined)
+  )
+  if (options.breakpoints === undefined && options.container === undefined) {
+    const resolved = resolveResponsive(byBreakpoint, theme)
+    return { className: resolved.className, style: resolved.style, css: resolved.css }
+  }
+  const base = resolveResponsive({ base: byBreakpoint.base ?? {} }, theme)
+  if (keys.length === 0) return { className: base.className, style: base.style, css: base.css }
+  const breakpoints = options.breakpoints ?? theme.breakpoints
+  const queries = keys.map((key) => ({
+    query: options.container ? options.container(key) : `(min-width: ${breakpoints[key] ?? key})`,
+    styles: byBreakpoint[key]!
+  }))
+  const body = stylesToString({
+    selector: ".x",
+    ...(options.container ? { container: queries } : { media: queries })
+  })
+  const selector = `.mantine-r-${djb2(body)}`
+  const css = stylesToString({
+    selector,
+    ...(options.container ? { container: queries } : { media: queries })
+  })
+  return {
+    className: [base.className, selector.slice(1)].filter((name) => name !== "").join(" "),
+    style: base.style,
+    css: base.css + css
+  }
+}
+
+/** The keys of a responsive value, sorted by width (Mantine's `getSortedBreakpoints` order). */
+export const sortedKeys = (
+  keys: ReadonlyArray<string>,
+  breakpoints: MantineTheme["breakpoints"]
+): Array<string> => getSortedBreakpoints(keys, breakpoints).map(({ value }) => value)

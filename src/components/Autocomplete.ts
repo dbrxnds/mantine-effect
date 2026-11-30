@@ -1,11 +1,12 @@
 /**
- * Autocomplete — Mantine `Autocomplete` on Effect UI, built on the
- * `@effect/ui-kit` headless `Autocomplete`, drawn with Mantine's
- * `InputBase` (from `Input.ts`) and options dropdown (from `Combobox.ts`).
+ * Autocomplete — Mantine `Autocomplete` on Effect UI: Mantine's `Combobox`
+ * (from `Combobox.ts`, on the `@effect/ui-kit` headless `Combobox`), an
+ * `InputBase` target (from `Input.ts`) and the `OptionsDropdown`.
  *
  * Upstream: `@mantine/core/components/Autocomplete`. Same DOM (`InputWrapper`
- * root, `Input` wrapper, a free-text `<input>`; then the dropdown of
- * suggestions filtered by the text, hidden while nothing matches), classes,
+ * root, `Input` wrapper with the optional clear button, a free-text
+ * `<input>`; then the dropdown of suggestions filtered by the text inside
+ * Mantine's `ScrollArea.Autosize`, hidden while nothing matches), classes,
  * data attributes and CSS variables.
  *
  * The text is the value, and the caller owns it and the dropdown's state:
@@ -20,35 +21,39 @@
  *     onDropdownClose: Msg.RequestedCloseCity()
  *   })
  *
- * Typing and picking a suggestion (which asks for its label) both come back
- * through `onChange`; `onOptionSubmit` also hears the picked value.
+ * Typing, picking a suggestion (which asks for its label) and the clear
+ * button (which asks for `""`) all come back through `onChange`;
+ * `onOptionSubmit` hears the picked option's value first, and `onClear`
+ * the clear button after its `onChange("")`.
  *
  * Declared divergences:
- * - Controlled only: `dropdownOpened` lives in the caller (no
- *   `defaultDropdownOpened`/`defaultValue`).
- * - The input is the kit's combobox (`role="combobox"`, `aria-*`, the kit's
- *   data attributes); keyboard and highlight are the kit's.
- *   `selectFirstOptionOnChange`, `autoSelectOnBlur`, `clearable` and a
- *   custom `filter` function aren't ported (Mantine's default filter is).
- * - The dropdown: see `Combobox.ts` (top layer, kit positioner, native
- *   scrolling instead of `ScrollArea`, kept in the page while closed).
- * - Input and dropdown are wrapped in a `display: contents` `<div>`.
+ * - State ownership (1): `value` and `dropdownOpened` are controlled (no
+ *   `defaultValue`/`defaultDropdownOpened`).
+ * - Composition (2), top layer (3), kit-owned attributes (5): see
+ *   `Combobox.ts` (the kit's combobox on the input, top-layer dropdown, a
+ *   `display: contents` wrapper around the target and the dropdown).
  */
-import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { Autocomplete as KitAutocomplete } from "@effect/ui-kit"
 import type { BoxProps, StylesApiProps, ThemeProps } from "../core/styles.ts"
 import { useProps } from "../core/styles.ts"
 import {
+  Combobox,
+  ComboboxClearButton,
+  type ComboboxClearButtonProps,
   type ComboboxData,
   type ComboboxDropdownProps,
-  type ComboboxItem,
-  comboboxPlacement,
-  defaultOptionsFilter,
+  type ComboboxScrollAreaProps,
+  type ComboboxSelector,
+  ComboboxTarget,
+  filterOptionsData,
   flattenComboboxData,
+  getComboboxLabelId,
+  getOptionsLockup,
   getParsedComboboxData,
-  type KitComboboxParts,
-  OptionsDropdown
+  inputClearSection,
+  type OptionsFilter,
+  OptionsDropdown,
+  type RenderOption
 } from "./Combobox.ts"
 import {
   deriveInputId,
@@ -60,7 +65,7 @@ import {
   renderInputBase
 } from "./Input.ts"
 
-export type AutocompleteSelector = InputBaseSelector | "dropdown" | "options" | "option" | "empty" | "group" | "groupLabel"
+export type AutocompleteSelector = InputBaseSelector | ComboboxSelector
 
 export interface AutocompleteOptions<Msg>
   extends
@@ -75,65 +80,105 @@ export interface AutocompleteOptions<Msg>
   /** The input's text. The caller owns it. */
   readonly value: string
   readonly onChange?: ((value: string) => Msg | undefined) | undefined
-  /** Sent with the picked option's value, in place of `onChange`, when given. */
+  /** Sent with the picked option's value, before `onChange`'s request for its label. */
   readonly onOptionSubmit?: ((value: string) => Msg | undefined) | undefined
   /** Whether the dropdown is open. The caller owns it. */
   readonly dropdownOpened: boolean
   readonly onDropdownOpen?: NoInfer<Msg> | undefined
   readonly onDropdownClose?: NoInfer<Msg> | undefined
+  /** `220` by default. */
   readonly maxDropdownHeight?: number | string | undefined
+  readonly withScrollArea?: boolean | undefined
+  readonly scrollAreaProps?: ComboboxScrollAreaProps<Msg> | undefined
+  readonly floatingHeight?: "viewport" | number | undefined
   readonly limit?: number | undefined
-  readonly comboboxProps?: ComboboxDropdownProps | undefined
-  readonly renderOption?: ((input: { readonly option: ComboboxItem; readonly checked: boolean }) => View.Input<Msg>) | undefined
+  /** Mantine's `OptionsFilter`; the default keeps options whose label contains the text. */
+  readonly filter?: OptionsFilter | undefined
+  readonly comboboxProps?: ComboboxDropdownProps<Msg> | undefined
+  readonly renderOption?: RenderOption<Msg> | undefined
+  readonly selectFirstOptionOnChange?: boolean | undefined
+  readonly selectFirstOptionOnDropdownOpen?: boolean | undefined
+  /** When focus leaves, the highlighted option is picked. */
+  readonly autoSelectOnBlur?: boolean | undefined
+  /** Focus asks to open. `true` by default. */
+  readonly openOnFocus?: boolean | undefined
+  readonly clearable?: boolean | undefined
+  readonly clearSectionMode?: "both" | "rightSection" | "clear" | undefined
+  readonly clearButtonProps?: ComboboxClearButtonProps<Msg> | undefined
+  readonly onClear?: NoInfer<Msg> | undefined
   readonly placeholder?: string | undefined
   readonly name?: string | undefined
+  readonly autoComplete?: string | undefined
   readonly readOnly?: boolean | undefined
   readonly size?: InputSize | undefined
   readonly variant?: InputVariant | undefined
   readonly "aria-label"?: string | undefined
+  readonly onFocus?: NoInfer<Msg> | undefined
+  readonly onBlur?: NoInfer<Msg> | undefined
 }
 
 export const Autocomplete = <Msg>(h: Html.H<Msg>, options: AutocompleteOptions<Msg>) => {
-  const props = useProps("Autocomplete", null, options)
+  const props = useProps("Autocomplete", { size: "sm", openOnFocus: true } as Partial<AutocompleteOptions<Msg>>, options)
   const { theme, disabled, readOnly } = props
+  const size = (props.size ?? "sm") as string
   const parsed = getParsedComboboxData(props.data)
-  const items = flattenComboboxData(parsed)
-  const filtered = defaultOptionsFilter(parsed, props.value, props.limit)
+  const lockup = getOptionsLockup(parsed)
+  const filtered = filterOptionsData({ data: parsed, filter: props.filter, search: props.value, limit: props.limit })
   const inputId = deriveInputId(h, "Autocomplete", props)
-  const hasLabel = props.label !== undefined && props.label !== null && props.label !== false
-  return KitAutocomplete(h, {
+  const labelId = getComboboxLabelId({ id: inputId, label: props.label, labelProps: props.labelProps, inputWrapperOrder: props.inputWrapperOrder })
+  const canInteract = !readOnly && !disabled
+  const clearable = props.clearable === true && props.value !== "" && !disabled && !readOnly
+  return Combobox(h, {
     ...(props.key === undefined ? {} : { key: props.key }),
-    props: {
-      open: props.dropdownOpened && readOnly !== true && disabled !== true,
-      value: props.value,
-      items,
-      filteredItems: flattenComboboxData(filtered),
-      disabled,
-      readOnly,
-      openOnInputClick: true,
-      modal: false,
-      id: inputId,
-      ...comboboxPlacement(props.comboboxProps)
+    staticSelector: "Autocomplete",
+    theme,
+    classNames: props.classNames as any,
+    styles: props.styles as any,
+    unstyled: props.unstyled,
+    readOnly,
+    size,
+    floatingHeight: props.floatingHeight,
+    keepMounted: props.autoSelectOnBlur,
+    ...props.comboboxProps,
+    opened: props.dropdownOpened,
+    onDropdownOpen: props.onDropdownOpen,
+    onDropdownClose: props.onDropdownClose,
+    onOptionSubmit: props.onOptionSubmit,
+    onValueChange: (requested, reason) => {
+      if (reason !== "item-press" || typeof requested !== "string") return undefined
+      const option = lockup[requested]
+      return option === undefined ? undefined : props.onChange?.(option.label)
     },
-    onEmit: {
-      RequestedOpen: () => (props.dropdownOpened ? undefined : props.onDropdownOpen),
-      RequestedClose: () => (props.dropdownOpened ? props.onDropdownClose : undefined),
-      Updated: ({ reason, value }) => {
-        // A pick (press or Enter) asks for the option's label.
-        const picked = reason === "input-change" || reason === "input-clear"
-          ? undefined
-          : items.find((item) => item.label === value)
-        if (picked !== undefined && props.onOptionSubmit !== undefined) return props.onOptionSubmit(picked.value)
-        return props.onChange?.(value)
-      },
-      Highlighted: () => undefined,
-      Settled: () => undefined
-    },
-    view: (parts) => {
-      const kit = parts as unknown as KitComboboxParts
-      const { root } = renderInputBase(h, kit.input(h.input), {
+    onClear: props.onClear,
+    items: flattenComboboxData(filtered),
+    search: props.value,
+    onSearchChange: props.onChange,
+    selectFirstOptionOnChange: props.selectFirstOptionOnChange,
+    selectFirstOptionOnDropdownOpen: props.selectFirstOptionOnDropdownOpen,
+    autoSelectOnBlur: props.autoSelectOnBlur,
+    openOnInputClick: canInteract,
+    closeOnOptionSubmit: true,
+    id: inputId,
+    view: (combobox) => {
+      const opensOnFocus = props.openOnFocus !== false && canInteract && !props.dropdownOpened
+      const target = ComboboxTarget(combobox, h.input, { autoComplete: props.autoComplete })
+      const focused = opensOnFocus && props.onDropdownOpen !== undefined ? target.on("focus", props.onDropdownOpen) : target
+      const withFocus = props.onFocus === undefined ? focused : focused.on("focus", props.onFocus)
+      const field = props.onBlur === undefined ? withFocus : withFocus.on("blur", props.onBlur)
+      const clearButton = combobox.kit.clear({
+        element: ComboboxClearButton(h, { theme, inputSize: props.size, ...props.clearButtonProps }),
+        keepMounted: true
+      })
+      const { root } = renderInputBase(h, field, {
         ...props,
-        size: props.size ?? "sm",
+        size,
+        rightSection: inputClearSection(h, {
+          clearable,
+          clearSection: clearButton,
+          rightSection: props.rightSection,
+          size,
+          mode: props.clearSectionMode
+        }),
         id: inputId
       } as any, {
         staticSelector: "Autocomplete",
@@ -141,29 +186,24 @@ export const Autocomplete = <Msg>(h: Html.H<Msg>, options: AutocompleteOptions<M
           placeholder: props.placeholder,
           name: props.name,
           readonly: readOnly ? "" : undefined,
-          "aria-haspopup": "listbox",
-          autocomplete: "off",
-          "data-expanded": props.dropdownOpened ? "true" : undefined,
-          "data-mantine-stop-propagation": props.dropdownOpened ? "true" : undefined,
-          "aria-label": hasLabel ? undefined : props["aria-label"]
+          "aria-label": labelId === undefined ? props["aria-label"] : undefined
         }
       })
-      const dropdown = OptionsDropdown(h, kit, {
-        staticSelector: "Autocomplete",
-        theme,
-        unstyled: props.unstyled,
-        classNames: props.classNames,
-        styles: props.styles,
-        size: props.size,
-        comboboxProps: props.comboboxProps,
-        data: filtered,
-        value: null,
-        maxDropdownHeight: props.maxDropdownHeight,
-        hidden: readOnly === true || disabled === true,
-        hiddenWhenEmpty: true,
-        renderOption: props.renderOption
-      })
-      return h.div.style({ display: "contents" }).children(root, dropdown)
+      return [
+        root,
+        OptionsDropdown(combobox, {
+          data: filtered,
+          hidden: readOnly === true || disabled === true,
+          hiddenWhenEmpty: true,
+          withScrollArea: props.withScrollArea,
+          maxDropdownHeight: props.maxDropdownHeight,
+          unstyled: props.unstyled,
+          labelId,
+          "aria-label": labelId === undefined ? props["aria-label"] : undefined,
+          renderOption: props.renderOption,
+          scrollAreaProps: props.scrollAreaProps
+        })
+      ]
     }
   })
 }

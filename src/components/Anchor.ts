@@ -8,7 +8,7 @@
  *
  *   Anchor(h, { href: "/docs", underline: "always" }).children("Docs")
  *
- * Declared divergences: same as `Text` (no leaked `color` attribute).
+ * Declared divergences: none.
  */
 import type { Html } from "@effect/ui/html"
 import { AnchorClasses } from "../core/classes.ts"

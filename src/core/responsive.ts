@@ -26,6 +26,7 @@
  * `InlineStyles` CSS for those, and components that need it place it inside
  * their own root.
  */
+import type { View } from "@effect/ui"
 import { em, px } from "./units.ts"
 import type { MantineTheme } from "./theme.ts"
 
@@ -220,7 +221,8 @@ export const stylesToString = ({ selector, styles, media, container }: {
  * goes through `h.el`; the CSS comes from props, never from user text.
  * Components place it inside their own root (Mantine places it before).
  */
-export const InlineStyles = (
-  h: { el(tag: string): any },
+export const InlineStyles = <Msg>(
+  h: { el(tag: string): View.ContainerBuilder<Msg> },
   css: string
-): any => css === "" ? undefined : h.el("style").attr("data-mantine-styles", "inline").children(css)
+): View.ContainerBuilder<Msg> | undefined =>
+  css === "" ? undefined : h.el("style").attr("data-mantine-styles", "inline").children(css)

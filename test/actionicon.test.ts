@@ -8,40 +8,17 @@ import {
   ButtonGroupSection as MButtonGroupSection
 } from "@mantine/core"
 import { UiSchema } from "@effect/ui"
-import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { assert, describe, it } from "@effect/vitest"
-import { Effect, Schema } from "effect"
-import type { ReactElement } from "react"
+import { HtmlLocator, HtmlPlay, HtmlScene, TestAnimationFrames } from "@effect/ui/html/testing"
+import { Locator, TestHost } from "@effect/ui/testing"
+import { describe, it } from "@effect/vitest"
+import { Effect, Layer, Schema } from "effect"
+import { TestClock } from "effect/testing"
+import { createElement } from "react"
 import { ActionIcon, ActionIconGroup, ActionIconGroupSection } from "../src/components/ActionIcon.ts"
 import { Button } from "../src/components/Button.ts"
 import { ButtonGroup, ButtonGroupSection } from "../src/components/ButtonGroup.ts"
-import { expectParity, m, type NormalNode, normalizeEffect, normalizeMantine, renderEffect, renderMantine } from "./parity.ts"
-
-/** Parity, minus attributes Mantine leaks onto the DOM through `...others` (the group sections' `color`). */
-const expectParityDropping = (
-  port: (h: Html.H<never>) => View.Input<never, never>,
-  mantine: ReactElement,
-  leaked: ReadonlyArray<string>
-) =>
-  Effect.map(renderEffect(port), (portHtml) => {
-    const strip = (nodes: ReadonlyArray<NormalNode | string>): ReadonlyArray<NormalNode | string> =>
-      nodes.map((node) =>
-        typeof node === "string" ? node : {
-          ...node,
-          attrs: Object.fromEntries(Object.entries(node.attrs).filter(([key]) => !leaked.includes(key))),
-          children: strip(node.children)
-        }
-      )
-    const mantineHtml = renderMantine(mantine)
-    try {
-      assert.deepStrictEqual(normalizeEffect(portHtml), strip(normalizeMantine(mantineHtml)))
-    } catch (error) {
-      ;(error as Error).message += `\n\nport:    ${portHtml}\nmantine: ${mantineHtml}`
-      throw error
-    }
-  })
+import { expectParity, m } from "./parity.ts"
 
 describe("ActionIcon parity", () => {
   const cases: ReadonlyArray<[string, Record<string, unknown>]> = [
@@ -55,6 +32,25 @@ describe("ActionIcon parity", () => {
     ["autoContrast", { color: "yellow.2", autoContrast: true }],
     ["disabled", { disabled: true }],
     ["loading", { loading: true }],
+    ["loading false", { loading: false }],
+    ["data-disabled", { "data-disabled": true }],
+    ["filled, outline, transparent, white, default", { variant: "outline", color: "cyan.7" }],
+    ["transparent", { variant: "transparent" }],
+    ["white", { variant: "white", color: "red" }],
+    ["default", { variant: "default", size: "xl" }],
+    ["css size", { size: "3rem", radius: 0 }],
+    ["input size xl", { size: "input-xl" }],
+    ["type submit", { type: "submit" }],
+    ["responsive style props", { m: { base: 2, md: "lg" }, w: { sm: 40 } }],
+    [
+      "Styles API",
+      {
+        classNames: { root: "r", icon: "i", loader: "l" },
+        styles: { icon: { color: "red" } },
+        attributes: { root: { "data-x": "1" }, icon: { "data-i": "2" } },
+        loading: true
+      }
+    ],
     ["loading with loaderProps", { loading: true, loaderProps: { type: "dots" } }],
     ["aria-label", { "aria-label": "Settings" }],
     ["style props", { mt: "md", className: "extra", style: { opacity: 0.5 } }],
@@ -63,6 +59,18 @@ describe("ActionIcon parity", () => {
   for (const [name, props] of cases) {
     it.effect(name, () => expectParity((h) => ActionIcon(h, props as any).children("i"), m(MActionIcon, props, "i")))
   }
+  it.effect("component builder", () =>
+    expectParity(
+      (h) => ActionIcon(h, { component: h.a.attr("href", "/y") }).children("i"),
+      m(MActionIcon, { component: "a", href: "/y" }, "i")
+    ))
+  it.effect("renderRoot", () =>
+    expectParity(
+      (h) => ActionIcon(h, { renderRoot: (root) => root.attr("data-wrapped", "true") }).children("i"),
+      m(MActionIcon, { renderRoot: (props: object) => createElement("button", { ...props, "data-wrapped": "true" }) }, "i")
+    ))
+  it.effect("loading with a key", () =>
+    expectParity((h) => ActionIcon(h, { key: "k", loading: true }).children("i"), m(MActionIcon, { loading: true }, "i")))
   it.effect("as a link", () =>
     expectParity(
       (h) => ActionIcon(h, { href: "/x" }).children("i"),
@@ -88,11 +96,9 @@ describe("ActionIconGroup parity", () => {
   ]
   for (const [name, props] of sections) {
     it.effect(name, () =>
-      expectParityDropping(
+      expectParity(
         (h) => ActionIconGroupSection(h, props as any).children("12"),
-        m(MActionIconGroupSection, props, "12"),
-        ["color"]
-      ))
+        m(MActionIconGroupSection, props, "12"), { mantineQuirks: ["color"] }))
   }
 })
 
@@ -115,11 +121,9 @@ describe("ButtonGroup parity", () => {
   ]
   for (const [name, props] of sections) {
     it.effect(name, () =>
-      expectParityDropping(
+      expectParity(
         (h) => ButtonGroupSection(h, props as any).children("12"),
-        m(MButtonGroupSection, props, "12"),
-        ["color"]
-      ))
+        m(MButtonGroupSection, props, "12"), { mantineQuirks: ["color"] }))
   }
 })
 
@@ -136,6 +140,8 @@ const Toolbar = Html.component({
     h.div(
       ActionIcon(h, { "aria-label": "Settings", onPress: Message.ClickedIcon() }).children("⚙"),
       ActionIcon(h, { "aria-label": "Busy", loading: true, onPress: Message.ClickedIcon() }).children("⚙"),
+      ActionIcon(h, { "aria-label": "Also busy", loading: true }).children("⚙"),
+      ActionIcon(h, { "aria-label": "Looks off", "data-disabled": true, onPress: Message.ClickedIcon() }).children("⚙"),
       h.p.attr("role", "status").children(String(model.clicks))
     )
 })
@@ -147,5 +153,58 @@ describe("ActionIcon behaviour", () => {
       s.click(HtmlLocator.role("button", { name: "Settings" }))
         .expect(HtmlLocator.role("status")).toHaveText("1")
         .expect(HtmlLocator.role("button", { name: "Busy" })).toBeDisabled()
+    }))
+})
+
+const Spinner = Html.component({
+  name: "Spinner",
+  model: Schema.Struct({ loading: Schema.Boolean }),
+  message: Message
+}).make({
+  init: () => ({ loading: false }),
+  update: ($) => ({ loading: !$.model.loading }),
+  view: (h, model) =>
+    h.div(
+      ActionIcon(h, { key: "refresh", "aria-label": "Refresh", loading: model.loading }).children("⟳"),
+      ActionIcon(h, { "aria-label": "Settled", loading: model.loading }).children("⟳"),
+      h.button.attr("type", "button").on("click", Message.ClickedIcon()).children("Toggle")
+    )
+})
+
+const paint = Effect.gen(function*() {
+  yield* TestAnimationFrames.fire()
+  yield* TestAnimationFrames.fire()
+  yield* TestHost.settle
+})
+const loader = Locator.inside(HtmlLocator.role("button", { name: "Refresh" }), Locator.className("mantine-ActionIcon-loader"))
+const settledLoader = Locator.inside(HtmlLocator.role("button", { name: "Settled" }), Locator.className("mantine-ActionIcon-loader"))
+
+it.layer(Layer.mergeAll(TestHost.layer(), TestAnimationFrames.layer), { buildPerTest: true })("ActionIcon transitions", (it) => {
+  it.effect("data-disabled stays enabled and sends nothing", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(Toolbar, {})
+      yield* play.click(HtmlLocator.role("button", { name: "Looks off" }))
+      yield* play.expectIgnored()
+      yield* play.expect(HtmlLocator.role("status")).toHaveText("0")
+      yield* play.expect(HtmlLocator.role("button", { name: "Looks off" })).toBeDisabled(false)
+    }))
+
+  it.effect("the loader slides down in and out over 150ms; aria-busy follows loading", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(Spinner, {})
+      yield* play.expect(loader).toHaveCount(0)
+      yield* play.click(HtmlLocator.role("button", { name: "Toggle" }))
+      yield* play.expect(HtmlLocator.role("button", { name: "Refresh" })).toHaveAttribute("aria-busy", "true")
+      // Keyless: the settled "in" styles at once.
+      yield* play.expect(settledLoader).toHaveStyle({ opacity: "1", transform: "translateY(0)" })
+      yield* play.expect(loader).toHaveStyle({ opacity: "0", transform: "translateY(-100%)" })
+      yield* paint
+      yield* play.expect(loader).toHaveStyle({ opacity: "1", transform: "translateY(0)", transitionDuration: "150ms" })
+      yield* TestClock.adjust("150 millis")
+      yield* play.click(HtmlLocator.role("button", { name: "Toggle" }))
+      yield* play.expect(HtmlLocator.role("button", { name: "Refresh" })).toHaveAttribute("aria-busy", false)
+      yield* paint
+      yield* TestClock.adjust("150 millis")
+      yield* play.expect(loader).toHaveCount(0)
     }))
 })

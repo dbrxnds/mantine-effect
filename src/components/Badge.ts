@@ -9,8 +9,11 @@
  *
  *   Badge(h, { variant: "dot", color: "teal" }).children("Online")
  *
- * Declared divergences: `component` (polymorphism) isn't supported; the
- * root is always a `<div>`.
+ * Polymorphic: `component` takes a tag name or a builder
+ * (`component: h.a.attr("href", "/new")`), `renderRoot` maps the styled
+ * root.
+ *
+ * Declared divergences: none.
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -27,6 +30,7 @@ import {
   useProps
 } from "../core/styles.ts"
 import { getRadius, getSize, type MantineRadius, type MantineSize } from "../core/units.ts"
+import { type PolymorphicProps, polymorphicRoot, renderRootWith } from "./UnstyledButton.ts"
 
 export type BadgeVariant =
   | "filled"
@@ -41,7 +45,9 @@ export type BadgeVariant =
 
 export type BadgeSelector = "root" | "section" | "label"
 
-export interface BadgeOptions<Msg> extends BoxProps, StylesApiProps<BadgeSelector>, ThemeProps {
+export interface BadgeOptions<Msg>
+  extends BoxProps, StylesApiProps<BadgeSelector>, ThemeProps, PolymorphicProps<Msg>
+{
   readonly size?: MantineSize | (string & {}) | undefined
   readonly radius?: MantineRadius | undefined
   /** Theme color key or any CSS color. Defaults to `theme.primaryColor`. */
@@ -58,7 +64,7 @@ export interface BadgeOptions<Msg> extends BoxProps, StylesApiProps<BadgeSelecto
 
 const present = (input: unknown): boolean => input !== undefined && input !== null && input !== false && input !== ""
 
-export const badgeVars = (theme: MantineTheme, props: BadgeOptions<unknown>) => {
+export const badgeVars = (theme: MantineTheme, props: BadgeOptions<any>) => {
   const { radius, color, gradient, variant, size, autoContrast, circle } = props
   const colors = theme.variantColorResolver({
     color: color || theme.primaryColor,
@@ -92,7 +98,7 @@ export const Badge = <Msg>(h: Html.H<Msg>, options: BadgeOptions<Msg> = {}) => {
   })
   const label = styled(h.span, getStyles, "label")
   return label.forward((labelNode) =>
-    applyBox(h.div, getStyles("root", { variant }), {
+    renderRootWith(applyBox(polymorphicRoot(h, props.component, "div"), getStyles("root", { variant }), {
       variant,
       size: props.size,
       mod: [{
@@ -109,6 +115,6 @@ export const Badge = <Msg>(h: Html.H<Msg>, options: BadgeOptions<Msg> = {}) => {
       labelNode,
       present(props.rightSection) &&
         styled(h.span, getStyles, "section", { mod: { position: "right" } }).children(props.rightSection)
-    )
+    ), props.renderRoot)
   )
 }

@@ -1,37 +1,35 @@
 /**
- * Pagination — Mantine `Pagination` (Root, Items, Control, Dots and the
- * First/Previous/Next/Last edges) on Effect UI.
+ * Pagination — Mantine `Pagination` (Root, Items, Control, Dots, Label and
+ * the First/Previous/Next/Last edges) on Effect UI.
  *
  * Upstream: `@mantine/core/components/Pagination` and `usePagination` from
- * `@mantine/hooks`. Same DOM (`root > group > [first] [previous] items
- * [next] [last]`), classes, data attributes, icons and CSS variables, so
+ * `@mantine/hooks`. Same DOM (`root > Group > [first] [previous] items
+ * [next] [last]`, with `layout: "responsive"` the items in their own group
+ * and a label), classes, data attributes, icons and CSS variables, so
  * Mantine's CSS styles it unchanged. `paginationRange` is `usePagination`'s
  * range algorithm, line by line.
  *
- * A view function: the caller owns the page. Every control sends
- * `onChange(page)` with the page it asks for, clamped to `1…total` as
- * `usePagination`'s `setPage` does:
+ * The caller owns the page. Every control asks for a page clamped to
+ * `startValue…total`, as `usePagination`'s `setPage` does, with `onChange`;
+ * the edges first send `onNextPage`, `onPreviousPage`, `onFirstPage` or
+ * `onLastPage`, as Mantine's `createEventHandler`. One click sending two
+ * messages goes through a small headless component, `PaginationControls`,
+ * whose events map to them, so two Paginations under one parent need a `key`.
  *
  *   Pagination(h, { total: 20, value: model.page, onChange: (page) => Msg.ChangedPage({ page }) })
  *
- * Components without children: the returned builder is the root.
- *
  * Declared divergences:
- * - `onNextPage`, `onPreviousPage`, `onFirstPage`, `onLastPage` aren't
- *   ported: a click sends one message, `onChange` with the new page.
- * - `nextIcon`, `previousIcon`, `firstIcon`, `lastIcon`, `dotsIcon` replace
- *   the whole `<svg>` (Mantine passes its icon component a `className` and the
- *   size `style`; give your node those yourself).
- * - `getItemProps`/`getControlProps` return `className`, `style`, `mod`,
- *   `attrs` (DOM attributes such as `aria-label`) and, for items, `children`,
- *   instead of arbitrary React props (no `component`, no handlers).
- * - The inner `Group` is drawn here with Mantine's default Group props and
- *   `gap`; `theme.components.Group` isn't applied to it.
- * - `defaultValue` isn't ported: `value` defaults to 1, the caller owns it.
+ * - `getItemProps`/`getControlProps` return the Effect UI form of the props
+ *   Mantine spreads on the control (rule 2): `component`, `className`,
+ *   `style`, `mod`, `attrs` (DOM attributes such as `aria-label` or `href`)
+ *   and, for items, `children`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
-import { GroupClasses, PaginationClasses, UnstyledButtonClasses } from "../core/classes.ts"
+import { UiSchema, type View } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
+import { PaginationClasses, UnstyledButtonClasses } from "../core/classes.ts"
+import { Group } from "./Group.ts"
+import { type PolymorphicComponent, unstyledButtonRoot } from "./UnstyledButton.ts"
 import { getAutoContrastValue, getContrastColor, getThemeColor } from "../core/color.ts"
 import {
   applyBox,
@@ -48,7 +46,6 @@ import {
   getFontSize,
   getRadius,
   getSize,
-  getSpacing,
   type MantineRadius,
   type MantineSize,
   type MantineSpacing
@@ -60,7 +57,14 @@ export type PaginationRangeItem = number | typeof DOTS
 
 const range = (start: number, end: number): Array<number> => {
   const length = end - start + 1
-  return Array.from({ length }, (_, index) => index + start)
+  return Array.from({ length: Math.max(length, 0) }, (_, index) => index + start)
+}
+
+/** `usePagination`'s bounds: the first and last page, from `startValue` and `total`. */
+const bounds = (total: number, startValue: number | undefined) => {
+  const start = Math.max(Math.trunc(startValue ?? 1), 1)
+  const end = Math.max(Math.trunc(total), start)
+  return { start, end }
 }
 
 /** `usePagination`'s `range`, from `@mantine/hooks`. */
@@ -69,48 +73,49 @@ export const paginationRange = (options: {
   readonly page: number
   readonly siblings?: number | undefined
   readonly boundaries?: number | undefined
+  readonly startValue?: number | undefined
 }): Array<PaginationRangeItem> => {
   const siblings = options.siblings ?? 1
   const boundaries = options.boundaries ?? 1
-  const total = Math.max(Math.trunc(options.total), 0)
+  const { end, start } = bounds(options.total, options.startValue)
+  const total = end - start + 1
   const activePage = options.page
-  const totalPageNumbers = siblings * 2 + 3 + boundaries * 2
-  if (totalPageNumbers >= total) {
-    return range(1, total)
-  }
-  const leftSiblingIndex = Math.max(activePage - siblings, boundaries)
-  const rightSiblingIndex = Math.min(activePage + siblings, total - boundaries)
-  const shouldShowLeftDots = leftSiblingIndex > boundaries + 2
-  const shouldShowRightDots = rightSiblingIndex < total - (boundaries + 1)
+  if (siblings * 2 + 3 + boundaries * 2 >= total) return range(start, end)
+  const leftSiblingIndex = Math.max(activePage - siblings, start + boundaries - 1)
+  const rightSiblingIndex = Math.min(activePage + siblings, end - boundaries)
+  const shouldShowLeftDots = leftSiblingIndex > start + boundaries + 1
+  const shouldShowRightDots = rightSiblingIndex < end - (boundaries + 1)
   if (!shouldShowLeftDots && shouldShowRightDots) {
     const leftItemCount = siblings * 2 + boundaries + 2
-    return [...range(1, leftItemCount), DOTS, ...range(total - (boundaries - 1), total)]
+    return [...range(start, start + leftItemCount - 1), DOTS, ...range(end - (boundaries - 1), end)]
   }
   if (shouldShowLeftDots && !shouldShowRightDots) {
     const rightItemCount = boundaries + 1 + 2 * siblings
-    return [...range(1, boundaries), DOTS, ...range(total - rightItemCount, total)]
+    return [...range(start, start + boundaries - 1), DOTS, ...range(end - rightItemCount, end)]
   }
   return [
-    ...range(1, boundaries),
+    ...range(start, start + boundaries - 1),
     DOTS,
     ...range(leftSiblingIndex, rightSiblingIndex),
     DOTS,
-    ...range(total - boundaries + 1, total)
+    ...range(end - boundaries + 1, end)
   ]
 }
 
 /** `usePagination`'s `setPage`: the page a request lands on. */
-export const clampPage = (page: number, total: number): number => {
-  const max = Math.max(Math.trunc(total), 0)
-  return page <= 0 ? 1 : page > max ? max : page
+export const clampPage = (page: number, total: number, startValue?: number): number => {
+  const { end, start } = bounds(total, startValue)
+  return page < start ? start : page > end ? end : page
 }
 
-export type PaginationSelector = "root" | "control" | "dots"
+export type PaginationSelector = "root" | "control" | "dots" | "items" | "label"
 
 export type PaginationControlKind = "first" | "previous" | "next" | "last"
 
 /** What `getItemProps`/`getControlProps` may set on a control. */
 export interface PaginationControlProps<Msg> {
+  /** The control's element: a tag name or a builder (a link with its `href`), as Mantine's `component`. */
+  readonly component?: PolymorphicComponent<Msg> | undefined
   readonly className?: string | undefined
   readonly style?: Html.Style | undefined
   readonly mod?: Mod | undefined
@@ -120,13 +125,32 @@ export interface PaginationControlProps<Msg> {
   readonly children?: View.Input<Msg> | undefined
 }
 
+/** What Mantine passes an icon component: its class and size. */
+export interface PaginationIconProps {
+  readonly className?: string | undefined
+  readonly style: Html.Style
+}
+
+/** An icon: Mantine's icon component, a function of the class and size it's given. */
+export type PaginationIconComponent<Msg> = (props: PaginationIconProps) => View.Input<Msg>
+
 export interface PaginationOptions<Msg> extends BoxProps, StylesApiProps<PaginationSelector>, ThemeProps {
   /** Number of pages. Nothing renders when it's 0 or less. */
   readonly total: number
-  /** The active page, from 1. The caller owns it. Default 1. */
+  /** The active page. The caller owns it. Default `startValue`. */
   readonly value?: number | undefined
+  /** The first page's number. Default 1. */
+  readonly startValue?: number | undefined
   /** Maps the page a control asks for to the caller's message. */
-  readonly onChange?: ((page: number) => Msg | undefined) | undefined
+  readonly onChange?: ((page: number) => NoInfer<Msg> | undefined) | undefined
+  /** Sent by the next control, before `onChange`. */
+  readonly onNextPage?: Msg | undefined
+  /** Sent by the previous control, before `onChange`. */
+  readonly onPreviousPage?: Msg | undefined
+  /** Sent by the first control, before `onChange`. */
+  readonly onFirstPage?: Msg | undefined
+  /** Sent by the last control, before `onChange`. */
+  readonly onLastPage?: Msg | undefined
   readonly disabled?: boolean | undefined
   /** Pages on each side of the active one. Default 1. */
   readonly siblings?: number | undefined
@@ -147,13 +171,19 @@ export interface PaginationOptions<Msg> extends BoxProps, StylesApiProps<Paginat
   readonly withPages?: boolean | undefined
   /** Renders nothing when `total` is 1. */
   readonly hideWithOnePage?: boolean | undefined
+  /** `responsive` wraps the items in their own group and adds a label. */
+  readonly layout?: "default" | "responsive" | undefined
+  /** The label's text with `layout: "responsive"`. Default `Page {page} of {totalPages}`. */
+  readonly formatLabel?: ((info: { readonly page: number; readonly totalPages: number }) => View.Input<Msg>) | undefined
   readonly getItemProps?: ((page: number) => PaginationControlProps<Msg>) | undefined
   readonly getControlProps?: ((control: PaginationControlKind) => PaginationControlProps<Msg>) | undefined
-  readonly nextIcon?: View.Input<Msg> | undefined
-  readonly previousIcon?: View.Input<Msg> | undefined
-  readonly firstIcon?: View.Input<Msg> | undefined
-  readonly lastIcon?: View.Input<Msg> | undefined
-  readonly dotsIcon?: View.Input<Msg> | undefined
+  readonly nextIcon?: PaginationIconComponent<Msg> | undefined
+  readonly previousIcon?: PaginationIconComponent<Msg> | undefined
+  readonly firstIcon?: PaginationIconComponent<Msg> | undefined
+  readonly lastIcon?: PaginationIconComponent<Msg> | undefined
+  readonly dotsIcon?: PaginationIconComponent<Msg> | undefined
+  /** Names this child among its parent's `Pagination`s. */
+  readonly key?: string | undefined
 }
 
 const defaultProps: Partial<PaginationOptions<unknown>> = {
@@ -190,18 +220,74 @@ const ICON_PATHS = {
     "M2 8c0-.733.6-1.333 1.333-1.333.734 0 1.334.6 1.334 1.333s-.6 1.333-1.334 1.333C2.6 9.333 2 8.733 2 8zm9.333 0c0-.733.6-1.333 1.334-1.333C13.4 6.667 14 7.267 14 8s-.6 1.333-1.333 1.333c-.734 0-1.334-.6-1.334-1.333zM6.667 8c0-.733.6-1.333 1.333-1.333s1.333.6 1.333 1.333S8.733 9.333 8 9.333 6.667 8.733 6.667 8z"
 } as const
 
-/** Mantine's `PaginationIcon`: a 16×16 `<svg>` sized from `--pagination-control-size`. */
-export const PaginationIcon = <Msg>(h: Html.H<Msg>, kind: keyof typeof ICON_PATHS, className?: string) => {
+const ICON_SIZE = {
+  width: "calc(var(--pagination-control-size) / 1.8)",
+  height: "calc(var(--pagination-control-size) / 1.8)"
+} as Html.Style
+
+/** Mantine's `PaginationIcon`s: a 16×16 `<svg>`, sized by its `style`. */
+export const PaginationIcon = <Msg>(h: Html.H<Msg>, kind: keyof typeof ICON_PATHS, props: PaginationIconProps) => {
   const svg = h.svg
     .attrs({ viewBox: "0 0 16 16", xmlns: "http://www.w3.org/2000/svg" })
-    .style({
-      width: "calc(var(--pagination-control-size) / 1.8)",
-      height: "calc(var(--pagination-control-size) / 1.8)"
-    })
-  return (className === undefined ? svg : svg.class(className)).children(
+    .style({ ...ICON_SIZE, ...props.style })
+  return (props.className === undefined ? svg : svg.class(props.className)).children(
     h.path.attrs({ d: ICON_PATHS[kind], fill: "currentColor" })
   )
 }
+
+export const PaginationControlsMessage = UiSchema.TaggedEnum({
+  ClickedPage: { page: Schema.Number },
+  ClickedEdge: { kind: Schema.Literals(["first", "previous", "next", "last"]) }
+})
+
+export const PaginationControlsEvents = UiSchema.TaggedEnum({
+  RequestedPage: { page: Schema.Number },
+  PressedFirst: {},
+  PressedPrevious: {},
+  PressedNext: {},
+  PressedLast: {}
+})
+
+/**
+ * Pagination's controls: an item asks for its page, an edge reports itself
+ * and then asks for its page (`createEventHandler(onNextPage, next)`).
+ */
+export const PaginationControls = Html.component({
+  name: "Pagination",
+  props: Schema.Struct({ total: Schema.Number, active: Schema.Number, startValue: Schema.Number }),
+  model: Schema.Struct({}),
+  message: PaginationControlsMessage,
+  events: PaginationControlsEvents,
+  restore: false
+}).make({
+  init: () => ({}),
+  update: ($, message) => {
+    const { active, startValue, total } = $.props
+    const request = (page: number) => PaginationControlsEvents.RequestedPage({ page: clampPage(page, total, startValue) })
+    return PaginationControlsMessage.match(message, {
+      ClickedPage: ({ page }) => $.emit(request(page)),
+      ClickedEdge: ({ kind }) => {
+        const { end, start } = bounds(total, startValue)
+        switch (kind) {
+          case "first":
+            return $.emit(PaginationControlsEvents.PressedFirst()).emit(request(start))
+          case "previous":
+            return $.emit(PaginationControlsEvents.PressedPrevious()).emit(request(active - 1))
+          case "next":
+            return $.emit(PaginationControlsEvents.PressedNext()).emit(request(active + 1))
+          case "last":
+            return $.emit(PaginationControlsEvents.PressedLast()).emit(request(end))
+        }
+      }
+    })
+  },
+  parts: (p) => ({
+    item: p.part((b, page: number) => b.on("click", PaginationControlsMessage.ClickedPage({ page }))),
+    edge: p.part(
+      (b, kind: PaginationControlKind) => b.on("click", PaginationControlsMessage.ClickedEdge({ kind }))
+    )
+  })
+})
 
 export const Pagination = <Msg>(h: Html.H<Msg>, options: PaginationOptions<Msg>) => {
   const props = useProps("Pagination", defaultProps as Partial<PaginationOptions<Msg>>, options)
@@ -213,90 +299,113 @@ export const Pagination = <Msg>(h: Html.H<Msg>, options: PaginationOptions<Msg>)
     props,
     varsResolver: paginationVars
   })
-  const active = props.value ?? 1
+  const startValue = Math.max(Math.trunc(props.startValue ?? 1), 1)
+  const active = props.value ?? startValue
   const disabled = props.disabled === true
-  const send = (page: number) => props.onChange?.(clampPage(page, total))
 
-  // PaginationControl: an UnstyledButton with the control's classes.
-  const control = (config: {
-    readonly active?: boolean
-    readonly disabled: boolean
-    readonly withPadding: boolean
-    readonly page: number
-    readonly extra: PaginationControlProps<Msg> | undefined
-    readonly attrs?: Readonly<Record<string, string | undefined>>
-  }) => {
-    const styles = getStyles("control", {
-      className: config.extra?.className,
-      style: config.extra?.style,
-      active: !config.disabled
-    })
-    const outer = createStyles<"root", ThemeProps & StylesApiProps<"root"> & BoxProps>({
-      name: "UnstyledButton",
-      classes: UnstyledButtonClasses,
-      props: { theme, unstyled: props.unstyled, className: styles.className }
-    })("root", { focusable: true })
-    const button = applyBox(h.button, { ...styles, className: outer.className }, {
-      mod: [{ active: config.active, disabled: config.disabled, "with-padding": config.withPadding }, config.extra?.mod],
-      theme,
-      attrs: { type: "button", ...config.attrs, ...config.extra?.attrs }
-    }).disabled(config.disabled)
-    const message = config.disabled ? undefined : send(config.page)
-    return message === undefined ? button : button.on("click", message)
-  }
-
-  const edge = (kind: PaginationControlKind, icon: View.Input<Msg> | undefined) => {
-    const atEnd = kind === "next" || kind === "last" ? active === total : active === 1
-    const page = kind === "first" ? 1 : kind === "last" ? total : kind === "next" ? active + 1 : active - 1
-    return control({
-      disabled: disabled || atEnd,
-      withPadding: false,
-      page,
-      extra: props.getControlProps?.(kind)
-    }).children(icon !== undefined ? icon : PaginationIcon(h, kind, "mantine-rotate-rtl"))
-  }
-
-  const items = paginationRange({ total, page: active, siblings: props.siblings, boundaries: props.boundaries }).map(
-    (page) => {
-      if (page === DOTS) {
-        return styled(h.div, getStyles, "dots").children(
-          props.dotsIcon !== undefined ? props.dotsIcon : PaginationIcon(h, "dots")
+  return PaginationControls(h, {
+    ...(props.key === undefined ? {} : { key: props.key }),
+    props: { total, active, startValue },
+    onEmit: {
+      RequestedPage: ({ page }) => props.onChange?.(page),
+      PressedFirst: () => props.onFirstPage,
+      PressedPrevious: () => props.onPreviousPage,
+      PressedNext: () => props.onNextPage,
+      PressedLast: () => props.onLastPage
+    },
+    view: (pagination) => {
+      // PaginationControl: an UnstyledButton with the control's classes.
+      const control = (config: {
+        readonly active?: boolean
+        readonly disabled: boolean
+        readonly withPadding: boolean
+        readonly extra: PaginationControlProps<Msg> | undefined
+        readonly attrs?: Readonly<Record<string, string | undefined>>
+      }) => {
+        const styles = getStyles("control", {
+          className: config.extra?.className,
+          style: config.extra?.style,
+          active: !config.disabled
+        })
+        // PaginationControl doesn't pass `unstyled` on to its UnstyledButton.
+        const outer = createStyles<"root", ThemeProps & StylesApiProps<"root"> & BoxProps>({
+          name: "UnstyledButton",
+          classes: UnstyledButtonClasses,
+          props: { theme, className: styles.className }
+        })("root", { focusable: true })
+        return applyBox(
+          unstyledButtonRoot(h, { component: config.extra?.component, disabled: config.disabled }),
+          { ...styles, className: outer.className },
+          {
+            mod: [{ active: config.active, disabled: config.disabled, "with-padding": config.withPadding }, config.extra?.mod],
+            theme,
+            attrs: { ...config.attrs, ...config.extra?.attrs }
+          }
         )
       }
-      const extra = props.getItemProps?.(page)
-      return control({
-        active: page === active,
-        disabled,
-        withPadding: true,
-        page,
-        extra,
-        attrs: { "aria-current": page === active ? "page" : undefined }
-      }).children(extra?.children !== undefined ? extra.children : String(page))
-    }
-  )
 
-  const group = applyBox(
-    h.div,
-    createStyles<"root", ThemeProps>({
-      name: "Group",
-      classes: GroupClasses,
-      props: { theme },
-      varsResolver: () => ({
-        root: {
-          "--group-gap": getSpacing(props.gap),
-          "--group-align": "center",
-          "--group-justify": "flex-start",
-          "--group-wrap": "wrap"
+      const edge = (kind: PaginationControlKind, icon: PaginationIconComponent<Msg> | undefined) => {
+        const atEnd = kind === "next" || kind === "last" ? active === total : active === 1
+        const isDisabled = disabled || atEnd
+        const button = control({ disabled: isDisabled, withPadding: false, extra: props.getControlProps?.(kind) })
+        const iconProps = { className: "mantine-rotate-rtl", style: ICON_SIZE }
+        return (isDisabled ? button : pagination.edge(button, kind)).children(
+          icon !== undefined ? icon(iconProps) : PaginationIcon(h, kind, iconProps)
+        )
+      }
+
+      const items = paginationRange({
+        total,
+        page: active,
+        siblings: props.siblings,
+        boundaries: props.boundaries,
+        startValue
+      }).map((page) => {
+        if (page === DOTS) {
+          return styled(h.div, getStyles, "dots").children(
+            props.dotsIcon !== undefined ? props.dotsIcon({ style: ICON_SIZE }) : PaginationIcon(h, "dots", { style: ICON_SIZE })
+          )
         }
+        const extra = props.getItemProps?.(page)
+        const button = control({
+          active: page === active,
+          disabled,
+          withPadding: true,
+          extra,
+          attrs: { "aria-current": page === active ? "page" : undefined }
+        })
+        return (disabled ? button : pagination.item(button, page)).children(
+          extra?.children !== undefined ? extra.children : String(page)
+        )
       })
-    })("root")
-  ).children(
-    props.withEdges === true && edge("first", props.firstIcon),
-    props.withControls === true && edge("previous", props.previousIcon),
-    props.withPages === true && items,
-    props.withControls === true && edge("next", props.nextIcon),
-    props.withEdges === true && edge("last", props.lastIcon)
-  )
 
-  return applyBox(h.div, getStyles("root"), { size: props.size, mod: props.mod, box: props, theme }).children(group)
+      const pages = props.withPages !== true
+        ? null
+        : props.layout === "responsive"
+        ? [
+          styled(h.div, getStyles, "items").children(items),
+          styled(h.div, getStyles, "label").children(
+            props.formatLabel !== undefined
+              ? props.formatLabel({ page: active, totalPages: total })
+              : `Page ${active} of ${total}`
+          )
+        ]
+        : items
+
+      return applyBox(h.div, getStyles("root"), {
+        size: props.size,
+        mod: [{ layout: props.layout }, props.mod],
+        box: props,
+        theme
+      }).children(
+        Group(h, { gap: props.gap, theme }).children(
+          props.withEdges === true && edge("first", props.firstIcon),
+          props.withControls === true && edge("previous", props.previousIcon),
+          pages,
+          props.withControls === true && edge("next", props.nextIcon),
+          props.withEdges === true && edge("last", props.lastIcon)
+        )
+      )
+    }
+  })
 }

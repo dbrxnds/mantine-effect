@@ -10,7 +10,8 @@ import {
   CheckboxCard,
   CheckboxGroup,
   CheckboxIndicator,
-  CheckIcon
+  CheckIcon,
+  SyncIndeterminate
 } from "../src/components/Checkbox.ts"
 import { expectParity, m } from "./parity.ts"
 
@@ -31,17 +32,28 @@ describe("Checkbox parity", () => {
     ["label left", { label: "Accept", labelPosition: "left" }],
     ["name value", { name: "terms", value: "yes" }],
     ["style props", { mt: "md", className: "extra", style: { color: "red" }, label: "Accept" }],
-    ["classNames", { label: "L", description: "D", classNames: { root: "r", input: "i", label: "l", body: "b", description: "d" } }]
+    ["classNames", { label: "L", description: "D", classNames: { root: "r", input: "i", label: "l", body: "b", description: "d" } }],
+    ["light", { variant: "light", color: "teal", checked: true, onChange: noop }],
+    ["light autoContrast", { variant: "light", color: "yellow", autoContrast: true }],
+    ["without error styles", { error: "Bad", withErrorStyles: false }],
+    ["readOnly", { readOnly: true, checked: true, onChange: noop, label: "Locked" }],
+    ["inert", { inert: true, label: "Inert" }],
+    ["described by", { "aria-describedby": "extra", description: "D" }],
+    ["number size", { size: 30, radius: 4 }]
   ]
   for (const [name, props] of cases) {
     it.effect(name, () => expectParity((h) => Checkbox(h, { id: "c", ...props } as any), m(MCheckbox, { id: "c", ...props })))
   }
-  // Mantine writes data-indeterminate in a client effect, so its server HTML lacks it;
-  // the port writes it at render. Compared against Mantine given the attribute.
+  // Both write `data-indeterminate` and the property after mount (SyncIndeterminate).
   it.effect("indeterminate", () =>
     expectParity(
       (h) => Checkbox(h, { id: "c", indeterminate: true, label: "Some" }),
-      m(MCheckbox, { id: "c", indeterminate: true, label: "Some", "data-indeterminate": "true" })
+      m(MCheckbox, { id: "c", indeterminate: true, label: "Some" })
+    ))
+  it.effect("wrapperProps", () =>
+    expectParity(
+      (h) => Checkbox(h, { id: "c", wrapperProps: { "data-x": "1", title: "t" } }),
+      m(MCheckbox, { id: "c", wrapperProps: { "data-x": "1", title: "t" } })
     ))
   it.effect("custom icon", () =>
     expectParity(
@@ -87,7 +99,66 @@ describe("CheckboxGroup parity", () => {
     ))
 })
 
+describe("CheckboxGroup Mantine 9", () => {
+  it.effect("hidden input with name and separator", () =>
+    expectParity(
+      (h) =>
+        CheckboxGroup(h, {
+          id: "g",
+          name: "fw",
+          hiddenInputValuesSeparator: "|",
+          value: ["a", "b"],
+          children: (group) => [
+            Checkbox(h, { id: "a", ...group.item("a") }),
+            Checkbox(h, { id: "b", ...group.item("b") })
+          ]
+        }),
+      m(
+        MCheckbox.Group,
+        { id: "g", name: "fw", hiddenInputValuesSeparator: "|", value: ["a", "b"], onChange: noop },
+        m(MCheckbox, { id: "a", value: "a" }),
+        m(MCheckbox, { id: "b", value: "b" })
+      )
+    ))
+  it.effect("maxSelectedValues disables the unchecked items", () =>
+    expectParity(
+      (h) =>
+        CheckboxGroup(h, {
+          id: "g",
+          maxSelectedValues: 1,
+          value: ["a"],
+          children: (group) => [
+            Checkbox(h, { id: "a", ...group.item("a") }),
+            Checkbox(h, { id: "b", ...group.item("b") })
+          ]
+        }),
+      m(
+        MCheckbox.Group,
+        { id: "g", maxSelectedValues: 1, value: ["a"], onChange: noop },
+        m(MCheckbox, { id: "a", value: "a" }),
+        m(MCheckbox, { id: "b", value: "b" })
+      )
+    ))
+})
+
 describe("CheckboxIndicator and CheckboxCard parity", () => {
+  it.effect("indicator light", () =>
+    expectParity(
+      (h) => CheckboxIndicator(h, { checked: true, variant: "light", color: "grape", iconColor: "red" }),
+      m(MCheckbox.Indicator, { checked: true, variant: "light", color: "grape", iconColor: "red" })
+    ))
+  it.effect("card indeterminate", () =>
+    expectParity(
+      (h) => CheckboxCard(h, { indeterminate: true, value: "x" }).children("Mixed"),
+      m(MCheckbox.Card, { indeterminate: true, value: "x" }, "Mixed")
+    ))
+  it.effect("card radius disabled", () =>
+    expectParity(
+      (h) => CheckboxCard(h, { radius: "md", disabled: true }).children("Off"),
+      m(MCheckbox.Card, { radius: "md", disabled: true }, "Off"),
+      // Mantine leaks `radius` onto the <button>.
+      { mantineQuirks: ["radius"] }
+    ))
   it.effect("indicator", () =>
     expectParity((h) => CheckboxIndicator(h, {}), m(MCheckbox.Indicator, {})))
   it.effect("indicator checked outline", () =>
@@ -170,5 +241,56 @@ describe("Checkbox behaviour", () => {
         .expect(Locator.tag("output")).toHaveText("false|effect,react")
         .click(effect)
         .expect(Locator.tag("output")).toHaveText("false|react")
+    }))
+})
+
+describe("Checkbox Mantine 9 behaviour", () => {
+  const Message = UiSchema.TaggedEnum({ PickedTwo: { value: Schema.Array(Schema.String) } })
+  const Limited = Html.component({
+    name: "Limited",
+    model: Schema.Struct({ picked: Schema.Array(Schema.String) }),
+    message: Message
+  }).make({
+    init: () => ({ picked: ["a"] }),
+    update: ($, { value }) => $.evolve({ picked: value }),
+    view: (h, model) =>
+      h.div.children(
+        CheckboxGroup(h, {
+          label: "Two at most",
+          maxSelectedValues: 2,
+          value: model.picked,
+          onChange: (value) => Message.PickedTwo({ value }),
+          children: (group) => ["a", "b", "c"].map((v) => Checkbox(h, { label: v.toUpperCase(), ...group.item(v) }))
+        }),
+        Checkbox(h, { label: "Locked", readOnly: true, checked: true }),
+        Checkbox(h, { label: "Some", indeterminate: true }),
+        h.output.children(model.picked.join(","))
+      )
+  })
+  const box = (name: string) => HtmlLocator.role("checkbox", { name })
+
+  it.effect("maxSelectedValues disables the rest once reached, and frees them again", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(Limited, {})
+      s.expectMount(SyncIndeterminate({ indeterminate: true }))
+        .expect(box("C")).toBeDisabled(false)
+        .click(box("B"))
+        .expect(Locator.tag("output")).toHaveText("a,b")
+        .expect(box("C")).toBeDisabled()
+        .expect(box("A")).toBeDisabled(false)
+        .click(box("A"))
+        .expect(Locator.tag("output")).toHaveText("b")
+        .expect(box("C")).toBeDisabled(false)
+    }))
+
+  it.effect("a read-only checkbox cancels the click", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(Limited, {})
+      s.expectMount(SyncIndeterminate({ indeterminate: true }))
+        .click(box("Locked"))
+        .expectDefaultPrevented()
+        .expectIgnored()
+        .expect(box("Locked")).toBeChecked()
+        .expect(box("Locked")).toHaveAttribute("readonly", "")
     }))
 })
