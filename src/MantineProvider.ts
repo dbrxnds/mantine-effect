@@ -23,7 +23,7 @@
  * The theme itself isn't shared: it holds functions, which a shared value
  * can't encode for hydration. Bind it to the components with
  * `createMantine(theme)`, and write its CSS variables with `MantineStyles`
- * (only what differs from the vendored `mantine.css`).
+ * (only what differs from `@mantine/core/styles.css`).
  *
  * Declared divergence: the preference isn't persisted to localStorage, and
  * there is no `ColorSchemeScript`: the head sets the attribute during server

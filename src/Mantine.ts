@@ -5,7 +5,7 @@
  * React components read the theme from context. A view function here takes
  * it as its `theme` option; `createMantine` merges an override over the
  * default theme once and returns every component with that theme bound,
- * plus the CSS variables the theme needs on top of `mantine.css`:
+ * plus the CSS variables the theme needs on top of `@mantine/core/styles.css`:
  *
  *   export const mantine = createMantine({ primaryColor: "grape", defaultRadius: "md" })
  *   const { Button, Badge } = mantine

@@ -3,7 +3,7 @@
  * `default-css-variables-resolver`, `get-css-color-variables`,
  * `remove-default-variables`, `convert-css-variables`).
  *
- * The vendored `mantine.css` already declares every variable of the default
+ * Mantine's own `@mantine/core/styles.css` already declares every variable of the default
  * theme. `themeCss` writes only the ones a custom theme changes, as
  * `MantineProvider` does with `deduplicateCssVariables`.
  */
@@ -225,7 +225,7 @@ export const v8CssVariablesResolver = (theme: MantineTheme): ConvertCSSVariables
 
 let defaultVariables: ConvertCSSVariablesInput | undefined
 
-/** Drops every variable whose value the default theme (and so `mantine.css`) already declares. */
+/** Drops every variable whose value the default theme (and so `@mantine/core/styles.css`) already declares. */
 export const removeDefaultVariables = (input: ConvertCSSVariablesInput): ConvertCSSVariablesInput => {
   defaultVariables ??= defaultCssVariablesResolver(DEFAULT_THEME)
   const clean = (current: CssVariables, defaults: CssVariables): CssVariables => {
@@ -264,7 +264,7 @@ export const convertCssVariables = (input: ConvertCSSVariablesInput, selectorOve
 }
 
 /**
- * The CSS a theme needs on top of the vendored `mantine.css`, as the
+ * The CSS a theme needs on top of `@mantine/core/styles.css`, as the
  * `<style data-mantine-styles>` tag `MantineProvider` renders. Empty-ish for
  * the default theme.
  */

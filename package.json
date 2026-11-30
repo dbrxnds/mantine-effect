@@ -10,18 +10,18 @@
     "build:demo": "vite build demo",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "sync-css": "node scripts/sync-css.mjs"
+    "gen": "node scripts/gen-classes.mjs && node scripts/gen-styles.mjs && node scripts/gen-index.mjs"
   },
   "dependencies": {
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@main",
     "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@main",
+    "@mantine/core": "9.8.3",
+    "@mantine/hooks": "9.8.3",
+    "@mantine/notifications": "9.8.3",
     "effect": "^4.1.7"
   },
   "devDependencies": {
     "@effect/vitest": "https://pkg.pr.new/Effect-TS/effect/@effect/vitest@main",
-    "@mantine/core": "^9.8.3",
-    "@mantine/hooks": "^9.8.3",
-    "@mantine/notifications": "^9.8.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "happy-dom": "^21.0.4",
@@ -33,9 +33,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./styles/mantine.css": "./src/styles/mantine.css",
-    "./styles/mantine.layer.css": "./src/styles/mantine.layer.css",
     "./styles.css": "./src/styles/styles.css",
+    "./styles.layer.css": "./src/styles/styles.layer.css",
     "./styles/responsive.css": "./src/styles/responsive.css"
   },
   "sideEffects": [
