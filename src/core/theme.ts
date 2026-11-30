@@ -2,6 +2,8 @@
  * The Mantine theme, ported from @mantine/core (`MantineProvider/default-theme`,
  * `create-theme`, `merge-mantine-theme`).
  *
+ * Tracks @mantine/core 9 (`defaultRadius: "md"`, `fontWeights`).
+ *
  * The theme is plain data. Mantine's React version reads it from context;
  * here a component takes it as the `theme` option, and `createMantine(theme)`
  * binds it to every component once (see `src/Mantine.ts`).
@@ -10,8 +12,9 @@ import { defaultVariantColorsResolver, type VariantColorsResolver } from "./colo
 import { DEFAULT_COLORS } from "./defaultColors.ts"
 import { rem } from "./units.ts"
 
-/** Ten shades of one color, lightest first. */
-export type MantineColorsTuple = readonly [string, string, string, string, string, string, string, string, string, string, ...Array<string>]
+import { isVirtualColor, type MantineColorsTuple } from "./virtualColor.ts"
+
+export type { MantineColorsTuple } from "./virtualColor.ts"
 
 export type MantineColorShade = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 
@@ -74,6 +77,7 @@ export interface MantineTheme {
   }
   readonly fontSizes: Readonly<Record<string, string>>
   readonly lineHeights: Readonly<Record<string, string>>
+  readonly fontWeights: Readonly<Record<string, string>>
   readonly radius: Readonly<Record<string, string>>
   readonly spacing: Readonly<Record<string, string>>
   readonly breakpoints: Readonly<Record<string, string>>
@@ -111,7 +115,7 @@ export const DEFAULT_THEME: MantineTheme = {
   respectReducedMotion: false,
   cursorType: "default",
   defaultGradient: { from: "blue", to: "cyan", deg: 45 },
-  defaultRadius: "sm",
+  defaultRadius: "md",
   activeClassName: "mantine-active",
   focusClassName: "",
   headings: {
@@ -129,6 +133,7 @@ export const DEFAULT_THEME: MantineTheme = {
   },
   fontSizes: { xs: rem(12), sm: rem(14), md: rem(16), lg: rem(18), xl: rem(20) },
   lineHeights: { xs: "1.4", sm: "1.45", md: "1.55", lg: "1.6", xl: "1.65" },
+  fontWeights: { regular: "400", medium: "600", bold: "700" },
   radius: { xs: rem(2), sm: rem(4), md: rem(8), lg: rem(16), xl: rem(32) },
   spacing: { xs: rem(10), sm: rem(12), md: rem(16), lg: rem(20), xl: rem(32) },
   breakpoints: { xs: "36em", sm: "48em", md: "62em", lg: "75em", xl: "88em" },
@@ -161,7 +166,7 @@ export const deepMerge = <T>(target: T, source: unknown): T => {
     for (const key of Object.keys(source)) {
       const value = source[key]
       if (value === undefined) continue
-      if (isObject(value) && !isVirtual(value)) {
+      if (isObject(value) && !isVirtualColor(value)) {
         result[key] = key in target ? deepMerge(result[key], value) : value
       } else {
         result[key] = value
@@ -170,9 +175,6 @@ export const deepMerge = <T>(target: T, source: unknown): T => {
   }
   return result as T
 }
-
-const isVirtual = (value: unknown): boolean =>
-  !!value && typeof value === "object" && "mantine-virtual-color" in value
 
 const isValidPrimaryShade = (shade: number) => shade >= 0 && shade <= 9 && Math.trunc(shade) === shade
 
@@ -211,31 +213,4 @@ export const mergeMantineTheme = (current: MantineTheme, override?: MantineTheme
 /** Types a theme override. Like Mantine's, it returns its argument. */
 export const createTheme = (theme: MantineThemeOverride): MantineThemeOverride => theme
 
-/** Mantine's `colorsTuple`: an array as is, or one color repeated ten times. */
-export const colorsTuple = (input: string | ReadonlyArray<string>): MantineColorsTuple =>
-  (Array.isArray(input) ? input : Array(10).fill(input)) as unknown as MantineColorsTuple
-
-/**
- * A color whose shades depend on the color scheme, as Mantine's `virtualColor`.
- * Its shades are `var(--mantine-color-<name>-<i>)`, which the theme CSS points
- * at `light` or `dark`.
- */
-export const virtualColor = (input: {
-  readonly name: string
-  readonly dark: string
-  readonly light: string
-}): MantineColorsTuple => {
-  const result = colorsTuple(Array.from({ length: 10 }, (_, i) => `var(--mantine-color-${input.name}-${i})`))
-  for (const [key, value] of [["mantine-virtual-color", true], ["dark", input.dark], ["light", input.light], [
-    "name",
-    input.name
-  ]] as const) {
-    Object.defineProperty(result, key, { enumerable: false, writable: false, configurable: false, value })
-  }
-  return result
-}
-
-export const isVirtualColor = (
-  value: unknown
-): value is MantineColorsTuple & { readonly name: string; readonly dark: string; readonly light: string } =>
-  isVirtual(value)
+export { colorsTuple, isVirtualColor, virtualColor } from "./virtualColor.ts"

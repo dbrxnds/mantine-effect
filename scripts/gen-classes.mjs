@@ -8,9 +8,13 @@ const walk = (dir) => {
   for (const file of readdirSync(dir)) {
     const path = join(dir, file)
     if (statSync(path).isDirectory()) walk(path)
-    else if (file.endsWith(".module.css.mjs")) {
-      const match = readFileSync(path, "utf8").match(/var classes = (\{.*\});/)
-      out[file.replace(".module.css.mjs", "")] = JSON.parse(match[1])
+    // Mantine 8 shipped `<Name>.module.css.mjs`, Mantine 9 `<Name>.module.mjs`.
+    else if (/\.module(\.css)?\.mjs$/.test(file)) {
+      const match = readFileSync(path, "utf8").match(/^var \w+ = (\{[\s\S]*?\});$/m)
+      if (!match) throw new Error(`no class map in ${path}`)
+      const name = file.replace(/\.module(\.css)?\.mjs$/, "")
+      if (out[name]) throw new Error(`duplicate class map ${name}`)
+      out[name] = JSON.parse(match[1])
     }
   }
 }

@@ -1,21 +1,20 @@
 /**
  * Style props (`m`, `p`, `c`, `fw`, `w`…), ported from @mantine/core
- * (`Box/style-props`).
+ * (`Box/style-props`), as of Mantine 9.
  *
- * Declared divergence: Mantine also takes responsive objects such as
- * `{ base: "xs", sm: "md" }` and writes a generated `<style>` element beside
- * the node. A view function here returns one builder and can't place a
- * sibling, so style props take a single value. Responsive layout goes
- * through `hiddenFrom` / `visibleFrom`, a component's own responsive options,
- * or a class.
+ * Every style prop takes a value or one per breakpoint
+ * (`mt={{ base: "xs", md: "xl" }}`). Plain values are inline styles, as in
+ * Mantine; responsive ones go through the generated rules of
+ * `responsive.ts` (Mantine writes a `<style>` element instead).
  */
 import { parseThemeColor } from "./color.ts"
+import { getBaseValue, getBreakpointKeys, isResponsive, type StyleProp } from "./responsive.ts"
 import type { MantineTheme } from "./theme.ts"
 import { rem, type MantineFontSize, type MantineLineHeight, type MantineRadius, type MantineSpacing } from "./units.ts"
 
 type CssValue = string | number
 
-export interface MantineStyleProps {
+export interface MantineStyleValues {
   readonly m?: MantineSpacing | undefined
   readonly my?: MantineSpacing | undefined
   readonly mx?: MantineSpacing | undefined
@@ -25,6 +24,8 @@ export interface MantineStyleProps {
   readonly mr?: MantineSpacing | undefined
   readonly ms?: MantineSpacing | undefined
   readonly me?: MantineSpacing | undefined
+  readonly mis?: MantineSpacing | undefined
+  readonly mie?: MantineSpacing | undefined
   readonly p?: MantineSpacing | undefined
   readonly py?: MantineSpacing | undefined
   readonly px?: MantineSpacing | undefined
@@ -34,6 +35,8 @@ export interface MantineStyleProps {
   readonly pr?: MantineSpacing | undefined
   readonly ps?: MantineSpacing | undefined
   readonly pe?: MantineSpacing | undefined
+  readonly pis?: MantineSpacing | undefined
+  readonly pie?: MantineSpacing | undefined
   readonly bd?: CssValue | undefined
   readonly bdrs?: MantineRadius | undefined
   readonly bg?: string | undefined
@@ -66,6 +69,11 @@ export interface MantineStyleProps {
   readonly inset?: CssValue | undefined
   readonly display?: string | undefined
   readonly flex?: CssValue | undefined
+}
+
+/** Mantine's style props: each a value or one per breakpoint. */
+export type MantineStyleProps = {
+  readonly [K in keyof MantineStyleValues]?: StyleProp<NonNullable<MantineStyleValues[K]>> | undefined
 }
 
 type Resolver = (value: unknown, theme: MantineTheme) => string
@@ -139,7 +147,7 @@ export const resolvers: Record<string, Resolver> = {
 }
 
 /** Mantine's `STYlE_PROPS_DATA`, in Mantine's order. */
-export const STYLE_PROPS_DATA: Readonly<Record<keyof MantineStyleProps, { readonly type: string; readonly property: string }>> = {
+export const STYLE_PROPS_DATA: Readonly<Record<keyof MantineStyleValues, { readonly type: string; readonly property: string }>> = {
   m: { type: "spacing", property: "margin" },
   mt: { type: "spacing", property: "marginTop" },
   mb: { type: "spacing", property: "marginBottom" },
@@ -147,6 +155,8 @@ export const STYLE_PROPS_DATA: Readonly<Record<keyof MantineStyleProps, { readon
   mr: { type: "spacing", property: "marginRight" },
   ms: { type: "spacing", property: "marginInlineStart" },
   me: { type: "spacing", property: "marginInlineEnd" },
+  mis: { type: "spacing", property: "marginInlineStart" },
+  mie: { type: "spacing", property: "marginInlineEnd" },
   mx: { type: "spacing", property: "marginInline" },
   my: { type: "spacing", property: "marginBlock" },
   p: { type: "spacing", property: "padding" },
@@ -156,6 +166,8 @@ export const STYLE_PROPS_DATA: Readonly<Record<keyof MantineStyleProps, { readon
   pr: { type: "spacing", property: "paddingRight" },
   ps: { type: "spacing", property: "paddingInlineStart" },
   pe: { type: "spacing", property: "paddingInlineEnd" },
+  pis: { type: "spacing", property: "paddingInlineStart" },
+  pie: { type: "spacing", property: "paddingInlineEnd" },
   px: { type: "spacing", property: "paddingInline" },
   py: { type: "spacing", property: "paddingBlock" },
   bd: { type: "border", property: "border" },
@@ -193,27 +205,52 @@ export const STYLE_PROPS_DATA: Readonly<Record<keyof MantineStyleProps, { readon
 }
 
 /** The order Mantine's `extractStyleProps` lists them in, which sets the inline style order. */
-const EXTRACT_ORDER: ReadonlyArray<keyof MantineStyleProps> = [
-  "m", "mx", "my", "mt", "mb", "ml", "mr", "me", "ms",
-  "p", "px", "py", "pt", "pb", "pl", "pr", "pe", "ps",
+const EXTRACT_ORDER: ReadonlyArray<keyof MantineStyleValues> = [
+  "m", "mx", "my", "mt", "mb", "ml", "mr", "me", "ms", "mis", "mie",
+  "p", "px", "py", "pt", "pb", "pl", "pr", "pis", "pie", "pe", "ps",
   "bd", "bg", "c", "opacity", "ff", "fz", "fw", "lts", "ta", "lh", "fs", "tt", "td",
   "w", "miw", "maw", "h", "mih", "mah", "bgsz", "bgp", "bgr", "bga",
   "pos", "top", "left", "bottom", "right", "inset", "display", "flex", "bdrs"
 ]
 
-/** Inline declarations for the style props present in `props`, in Mantine's order. */
-export const parseStyleProps = (
+/**
+ * Mantine's `parseStyleProps`: plain values as inline declarations, and
+ * responsive ones as declarations per breakpoint (`base` and theme keys), in
+ * Mantine's order.
+ */
+export const parseResponsiveStyleProps = (
   props: MantineStyleProps,
   theme: MantineTheme
-): Record<string, string> => {
-  const out: Record<string, string> = {}
+): {
+  readonly inlineStyles: Record<string, string>
+  readonly hasResponsiveStyles: boolean
+  readonly byBreakpoint: Record<string, Record<string, string>>
+} => {
+  const inlineStyles: Record<string, string> = {}
+  const byBreakpoint: Record<string, Record<string, string>> = {}
+  let hasResponsiveStyles = false
   for (const key of EXTRACT_ORDER) {
     const value = props[key]
     if (value === undefined) continue
     const data = STYLE_PROPS_DATA[key]
-    out[data.property] = resolvers[data.type]!(value, theme)
+    const resolve = resolvers[data.type]!
+    const baseValue = getBaseValue(value as StyleProp<unknown>)
+    if (!isResponsive(value)) {
+      inlineStyles[data.property] = resolve(baseValue, theme)
+      continue
+    }
+    hasResponsiveStyles = true
+    if (baseValue != null) (byBreakpoint.base ??= {})[data.property] = resolve(baseValue, theme)
+    for (const breakpoint of getBreakpointKeys(value)) {
+      const at = (value as Record<string, unknown>)[breakpoint]
+      ;(byBreakpoint[breakpoint] ??= {})[data.property] = resolve(at, theme)
+    }
   }
-  return out
+  return { inlineStyles, hasResponsiveStyles, byBreakpoint }
 }
+
+/** The inline declarations of the plain (non-responsive) style props. */
+export const parseStyleProps = (props: MantineStyleProps, theme: MantineTheme): Record<string, string> =>
+  parseResponsiveStyleProps(props, theme).inlineStyles
 
 export const STYLE_PROP_KEYS: ReadonlySet<string> = new Set(EXTRACT_ORDER)

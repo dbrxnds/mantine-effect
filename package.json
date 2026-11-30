@@ -19,8 +19,9 @@
   },
   "devDependencies": {
     "@effect/vitest": "https://pkg.pr.new/Effect-TS/effect/@effect/vitest@main",
-    "@mantine/core": "^8.3.18",
-    "@mantine/hooks": "^8.3.18",
+    "@mantine/core": "^9.8.3",
+    "@mantine/hooks": "^9.8.3",
+    "@mantine/notifications": "^9.8.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "happy-dom": "^21.0.4",
@@ -33,7 +34,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./styles/mantine.css": "./src/styles/mantine.css",
-    "./styles/mantine.layer.css": "./src/styles/mantine.layer.css"
+    "./styles/mantine.layer.css": "./src/styles/mantine.layer.css",
+    "./styles.css": "./src/styles/styles.css",
+    "./styles/responsive.css": "./src/styles/responsive.css"
   },
   "sideEffects": [
     "*.css"

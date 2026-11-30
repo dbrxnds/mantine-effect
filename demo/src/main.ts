@@ -1,4 +1,4 @@
-import "../../src/styles/mantine.css"
+import "../../src/styles/styles.css"
 import "./demo.css"
 import { BrowserHost } from "@effect/ui/html"
 import { Effect, Layer } from "effect"

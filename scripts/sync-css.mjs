@@ -15,3 +15,6 @@ writeFileSync(
   `/** The @mantine/core version whose CSS and DOM this port tracks. */\nexport const MANTINE_VERSION = "${pkg.version}"\n`
 )
 console.log(`synced @mantine/core@${pkg.version} styles`)
+
+// Re-generate the combined stylesheet over the new Mantine CSS.
+await import("./gen-styles.mjs")

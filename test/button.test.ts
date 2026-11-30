@@ -46,3 +46,15 @@ describe("Button parity", () => {
       m(MButton, { component: "a", href: "/docs" } as any, "Docs")
     ))
 })
+
+describe("Button responsive style props parity", () => {
+  const cases: ReadonlyArray<[string, Record<string, unknown>]> = [
+    ["mt and px by breakpoint", { mt: { base: "xs", md: "xl" }, px: { sm: 10, lg: "2rem" } }],
+    ["base only object is inline", { w: { base: 200 } }],
+    ["color and display", { c: { base: "red", sm: "blue.4" }, display: { base: "none", md: "block" } }],
+    ["responsive with plain props", { m: "md", fz: { base: "sm", xl: "lg" }, fw: 700 }]
+  ]
+  for (const [name, props] of cases) {
+    it.effect(name, () => expectParity((h) => Button(h, props as any).children("R"), m(MButton, props, "R")))
+  }
+})

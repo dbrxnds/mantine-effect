@@ -7,7 +7,15 @@
  * theme. `themeCss` writes only the ones a custom theme changes, as
  * `MantineProvider` does with `deduplicateCssVariables`.
  */
-import { alpha, getPrimaryContrastColor, getPrimaryShade, type MantineColorScheme } from "./color.ts"
+import {
+  alpha,
+  darken,
+  getPrimaryContrastColor,
+  getPrimaryShade,
+  getVirtualColorContrast,
+  type MantineColorScheme
+} from "./color.ts"
+import { responsiveCss } from "./responsive.ts"
 import { DEFAULT_THEME, deepMerge, isVirtualColor, type MantineTheme } from "./theme.ts"
 import { rem } from "./units.ts"
 
@@ -22,12 +30,19 @@ export interface ConvertCSSVariablesInput {
 /** Extra variables a theme adds, as Mantine's `cssVariablesResolver`. */
 export type CSSVariablesResolver = (theme: MantineTheme) => Partial<ConvertCSSVariablesInput>
 
-export const getCSSColorVariables = ({ theme, color, colorScheme, name = color, withColorValues = true }: {
+/**
+ * One color's variables for one scheme. `generation: 9` is Mantine 9's
+ * (light variants are solid shades 1/2 with shade 9 text, dark ones darkened
+ * shade 9); `generation: 8` is Mantine 8's translucent primary shade, which
+ * `v8CssVariablesResolver` keeps.
+ */
+export const getCSSColorVariables = ({ theme, color, colorScheme, name = color, withColorValues = true, generation = 9 }: {
   readonly theme: MantineTheme
   readonly color: string
   readonly colorScheme: MantineColorScheme
   readonly name?: string | undefined
   readonly withColorValues?: boolean | undefined
+  readonly generation?: 8 | 9 | undefined
 }): CssVariables => {
   const tuple = theme.colors[color]
   if (!tuple) return {}
@@ -42,9 +57,13 @@ export const getCSSColorVariables = ({ theme, color, colorScheme, name = color, 
       [`--mantine-color-${name}-text`]: `var(--mantine-color-${name}-filled)`,
       [`--mantine-color-${name}-filled`]: `var(--mantine-color-${name}-${shade})`,
       [`--mantine-color-${name}-filled-hover`]: `var(--mantine-color-${name}-${shade === 9 ? 8 : shade + 1})`,
-      [`--mantine-color-${name}-light`]: alpha(tuple[shade]!, 0.1),
-      [`--mantine-color-${name}-light-hover`]: alpha(tuple[shade]!, 0.12),
-      [`--mantine-color-${name}-light-color`]: `var(--mantine-color-${name}-${shade})`,
+      [`--mantine-color-${name}-light`]: generation === 8 ? alpha(tuple[shade]!, 0.1) : `var(--mantine-color-${name}-1)`,
+      [`--mantine-color-${name}-light-hover`]: generation === 8
+        ? alpha(tuple[shade]!, 0.12)
+        : `var(--mantine-color-${name}-2)`,
+      [`--mantine-color-${name}-light-color`]: generation === 8
+        ? `var(--mantine-color-${name}-${shade})`
+        : `var(--mantine-color-${name}-9)`,
       [`--mantine-color-${name}-outline`]: `var(--mantine-color-${name}-${shade})`,
       [`--mantine-color-${name}-outline-hover`]: alpha(tuple[shade]!, 0.05)
     }
@@ -55,9 +74,15 @@ export const getCSSColorVariables = ({ theme, color, colorScheme, name = color, 
     [`--mantine-color-${name}-text`]: `var(--mantine-color-${name}-4)`,
     [`--mantine-color-${name}-filled`]: `var(--mantine-color-${name}-${shade})`,
     [`--mantine-color-${name}-filled-hover`]: `var(--mantine-color-${name}-${shade === 9 ? 8 : shade + 1})`,
-    [`--mantine-color-${name}-light`]: alpha(tuple[Math.max(0, shade - 2)]!, 0.15),
-    [`--mantine-color-${name}-light-hover`]: alpha(tuple[Math.max(0, shade - 2)]!, 0.2),
-    [`--mantine-color-${name}-light-color`]: `var(--mantine-color-${name}-${Math.max(shade - 5, 0)})`,
+    [`--mantine-color-${name}-light`]: generation === 8
+      ? alpha(tuple[Math.max(0, shade - 2)]!, 0.15)
+      : darken(tuple[9]!, 0.5),
+    [`--mantine-color-${name}-light-hover`]: generation === 8
+      ? alpha(tuple[Math.max(0, shade - 2)]!, 0.2)
+      : darken(tuple[9]!, 0.3),
+    [`--mantine-color-${name}-light-color`]: generation === 8
+      ? `var(--mantine-color-${name}-${Math.max(shade - 5, 0)})`
+      : `var(--mantine-color-${name}-0)`,
     [`--mantine-color-${name}-outline`]: `var(--mantine-color-${name}-${Math.max(shade - 4, 0)})`,
     [`--mantine-color-${name}-outline-hover`]: alpha(tuple[Math.max(shade - 4, 0)]!, 0.05)
   }
@@ -67,7 +92,7 @@ const assignSizeVariables = (variables: CssVariables, sizes: Readonly<Record<str
   for (const size of Object.keys(sizes)) variables[`--mantine-${name}-${size}`] = sizes[size]!
 }
 
-export const defaultCssVariablesResolver = (theme: MantineTheme): ConvertCSSVariablesInput => {
+const resolveCssVariables = (theme: MantineTheme, generation: 8 | 9): ConvertCSSVariablesInput => {
   const lightPrimaryShade = getPrimaryShade(theme, "light")
   const defaultRadius = typeof theme.defaultRadius === "string" && theme.defaultRadius in theme.radius
     ? theme.radius[theme.defaultRadius]!
@@ -106,6 +131,7 @@ export const defaultCssVariablesResolver = (theme: MantineTheme): ConvertCSSVari
       "--mantine-color-text": theme.black,
       "--mantine-color-body": theme.white,
       "--mantine-color-error": "var(--mantine-color-red-6)",
+      "--mantine-color-success": "var(--mantine-color-teal-8)",
       "--mantine-color-placeholder": "var(--mantine-color-gray-5)",
       "--mantine-color-anchor": `var(--mantine-color-${p}-${lightPrimaryShade})`,
       "--mantine-color-default": "var(--mantine-color-white)",
@@ -124,6 +150,7 @@ export const defaultCssVariablesResolver = (theme: MantineTheme): ConvertCSSVari
       "--mantine-color-text": "var(--mantine-color-dark-0)",
       "--mantine-color-body": "var(--mantine-color-dark-7)",
       "--mantine-color-error": "var(--mantine-color-red-8)",
+      "--mantine-color-success": "var(--mantine-color-teal-8)",
       "--mantine-color-placeholder": "var(--mantine-color-dark-3)",
       "--mantine-color-anchor": `var(--mantine-color-${p}-4)`,
       "--mantine-color-default": "var(--mantine-color-dark-6)",
@@ -142,6 +169,7 @@ export const defaultCssVariablesResolver = (theme: MantineTheme): ConvertCSSVari
   assignSizeVariables(result.variables, theme.lineHeights, "line-height")
   assignSizeVariables(result.variables, theme.shadows, "shadow")
   assignSizeVariables(result.variables, theme.radius, "radius")
+  assignSizeVariables(result.variables, theme.fontWeights, "font-weight")
   theme.colors[p]!.forEach((_, index) => {
     result.variables[`--mantine-primary-color-${index}`] = `var(--mantine-color-${p}-${index})`
   })
@@ -150,19 +178,29 @@ export const defaultCssVariablesResolver = (theme: MantineTheme): ConvertCSSVari
     if (isVirtualColor(value)) {
       Object.assign(
         result.light,
-        getCSSColorVariables({ theme, name: value.name, color: value.light, colorScheme: "light" })
+        getCSSColorVariables({ theme, name: value.name, color: value.light, colorScheme: "light", generation })
       )
       Object.assign(
         result.dark,
-        getCSSColorVariables({ theme, name: value.name, color: value.dark, colorScheme: "dark" })
+        getCSSColorVariables({ theme, name: value.name, color: value.dark, colorScheme: "dark", generation })
       )
+      if (generation === 9) {
+        result.light[`--mantine-color-${value.name}-contrast`] = getVirtualColorContrast(value, theme, "light")
+        result.dark[`--mantine-color-${value.name}-contrast`] = getVirtualColorContrast(value, theme, "dark")
+      }
       continue
     }
     value!.forEach((shade, index) => {
       result.variables[`--mantine-color-${color}-${index}`] = shade
     })
-    Object.assign(result.light, getCSSColorVariables({ theme, color, colorScheme: "light", withColorValues: false }))
-    Object.assign(result.dark, getCSSColorVariables({ theme, color, colorScheme: "dark", withColorValues: false }))
+    Object.assign(
+      result.light,
+      getCSSColorVariables({ theme, color, colorScheme: "light", withColorValues: false, generation })
+    )
+    Object.assign(
+      result.dark,
+      getCSSColorVariables({ theme, color, colorScheme: "dark", withColorValues: false, generation })
+    )
   }
   const headings = theme.headings.sizes
   for (const heading of Object.keys(headings) as Array<keyof typeof headings>) {
@@ -172,6 +210,18 @@ export const defaultCssVariablesResolver = (theme: MantineTheme): ConvertCSSVari
   }
   return result
 }
+
+/** Mantine 9's theme variables. */
+export const defaultCssVariablesResolver = (theme: MantineTheme): ConvertCSSVariablesInput =>
+  resolveCssVariables(theme, 9)
+
+/**
+ * Mantine 9's `v8CssVariablesResolver`: the theme variables with Mantine 8's
+ * translucent light variants. Pass it as `cssVariablesResolver` to keep the
+ * 8.x look.
+ */
+export const v8CssVariablesResolver = (theme: MantineTheme): ConvertCSSVariablesInput =>
+  resolveCssVariables(theme, 8)
 
 let defaultVariables: ConvertCSSVariablesInput | undefined
 
@@ -229,7 +279,13 @@ export const themeCss = (theme: MantineTheme, options: {
   const merged = extra ? deepMerge(base, extra) : base
   const shouldClean = (selector === undefined || selector === ":root" || selector === ":host") &&
     (options.deduplicateCssVariables ?? true)
-  const css = convertCssVariables(shouldClean ? removeDefaultVariables(merged) : merged, selector)
+  const variables = convertCssVariables(shouldClean ? removeDefaultVariables(merged) : merged, selector)
+  // styles.css has the responsive rules for the default breakpoints; a theme
+  // with other breakpoints needs its own.
+  const breakpoints = JSON.stringify(theme.breakpoints) === JSON.stringify(DEFAULT_THEME.breakpoints)
+    ? ""
+    : "\n\n" + responsiveCss(theme)
+  const css = variables + breakpoints
   return shouldClean
     ? css
     : css + convertCssVariables({

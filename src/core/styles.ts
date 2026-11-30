@@ -11,7 +11,8 @@
  * and applies the result to its builders with `applyBox`.
  */
 import type { Html } from "@effect/ui/html"
-import { parseStyleProps, STYLE_PROP_KEYS, type MantineStyleProps } from "./styleProps.ts"
+import { resolveResponsive } from "./responsive.ts"
+import { parseResponsiveStyleProps, STYLE_PROP_KEYS, type MantineStyleProps } from "./styleProps.ts"
 import { DEFAULT_THEME, type MantineTheme } from "./theme.ts"
 import { isNumberLike } from "./units.ts"
 
@@ -170,7 +171,9 @@ export const createStyles = <Selector extends string, P extends StylesApiProps<S
 
 export type GetStyles<Selector extends string> = ReturnType<typeof createStyles<Selector, any>>
 
-const transformModKey = (key: string) => key.startsWith("data-") ? key : `data-${key}`
+/** Mantine 9: `data-` plus the key in kebab case, with or without its `data-` prefix. */
+const transformModKey = (key: string) =>
+  `data-${(key.startsWith("data-") ? key.slice(5) : key).replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase()}`
 
 /** Mantine's `getBoxMod`: `data-*` attributes from a `mod`. `true` becomes `"true"`. */
 export const getBoxMod = (mod: Mod | null | undefined | false): Record<string, string> => {
@@ -224,15 +227,21 @@ type Builder = {
 export const applyBox = <B extends Builder>(element: B, styles: ResolvedStyles, options: ApplyBoxOptions = {}): B => {
   const theme = options.theme ?? DEFAULT_THEME
   const box = options.box
-  const inline = box ? parseStyleProps(box, theme) : {}
+  const parsed = box ? parseResponsiveStyleProps(box, theme) : undefined
+  const inline = parsed?.inlineStyles ?? {}
+  // Responsive style props: classes of the generated rules plus their values
+  // as custom properties (see responsive.ts). Mantine adds one generated
+  // class and a <style> element instead.
+  const responsive = parsed?.hasResponsiveStyles ? resolveResponsive(parsed.byBreakpoint, theme) : undefined
   const className = cx(
     styles.className,
+    responsive?.className,
     box?.lightHidden && "mantine-light-hidden",
     box?.darkHidden && "mantine-dark-hidden",
     box?.hiddenFrom && `mantine-hidden-from-${box.hiddenFrom}`,
     box?.visibleFrom && `mantine-visible-from-${box.visibleFrom}`
   )
-  const style = { ...styles.style, ...inline }
+  const style = { ...styles.style, ...responsive?.style, ...inline }
   const size = options.size
   const attributes: Record<string, string | undefined> = {
     "data-variant": options.variant,

@@ -44,6 +44,25 @@ export const rem: (value: unknown) => string = createConverter("rem", true)
 /** Converts px to em, unscaled. */
 export const em: (value: unknown) => string = createConverter("em", false)
 
+const getTransformedScaledValue = (value: unknown): unknown =>
+  typeof value !== "string" || !value.includes("var(--mantine-scale)")
+    ? value
+    : value.match(/^calc\((.*?)\)$/)?.[1]?.split("*")[0]?.trim()
+
+/** Mantine's `px`: a CSS length (px, rem, em, scaled rem) as a number of px; calc/var stay strings. */
+export const px = (value: unknown): number | string => {
+  const transformed = getTransformedScaledValue(value)
+  if (typeof transformed === "number") return transformed
+  if (typeof transformed === "string") {
+    if (transformed.includes("calc") || transformed.includes("var")) return transformed
+    if (transformed.includes("px")) return Number(transformed.replace("px", ""))
+    if (transformed.includes("rem")) return Number(transformed.replace("rem", "")) * 16
+    if (transformed.includes("em")) return Number(transformed.replace("em", "")) * 16
+    return Number(transformed)
+  }
+  return Number.NaN
+}
+
 /** Mantine's `isNumberLike`: numbers, and strings that start like a CSS length or function. */
 export const isNumberLike = (value: unknown): boolean => {
   if (typeof value === "number") return true
@@ -65,7 +84,9 @@ export const getSize = (
   convertToRem = true
 ): string | undefined => {
   if (size === undefined) return undefined
-  return isNumberLike(size) ? (convertToRem ? rem(size) : String(size)) : `var(--${prefix}-${String(size)})`
+  // Unconverted, a number-like size is returned as given, as Mantine does
+  // (a number stays a number; CSS writes it the same).
+  return isNumberLike(size) ? (convertToRem ? rem(size) : size as string) : `var(--${prefix}-${String(size)})`
 }
 
 export const getSpacing = (size: unknown): string | undefined => getSize(size, "mantine-spacing")

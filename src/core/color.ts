@@ -4,6 +4,7 @@
  */
 import type { MantineGradient, MantineTheme } from "./theme.ts"
 import { rem } from "./units.ts"
+import { isVirtualColor, type VirtualColor } from "./virtualColor.ts"
 
 export interface RGBA {
   readonly r: number
@@ -230,23 +231,43 @@ export const getGradient = (gradient: Partial<MantineGradient> | undefined, them
 export const getAutoContrastValue = (autoContrast: boolean | undefined, theme: MantineTheme): boolean =>
   typeof autoContrast === "boolean" ? autoContrast : theme.autoContrast
 
-export const getContrastColor = ({ color, theme, autoContrast }: {
+export const getContrastColor = ({ color, theme, autoContrast, colorScheme }: {
   readonly color: string | undefined
   readonly theme: MantineTheme
   readonly autoContrast?: boolean | null | undefined
+  readonly colorScheme?: MantineColorScheme | undefined
 }): string => {
   const _autoContrast = typeof autoContrast === "boolean" ? autoContrast : theme.autoContrast
   if (!_autoContrast) return "var(--mantine-color-white)"
-  const parsed = parseThemeColor({ color: color || theme.primaryColor, theme })
+  const parsed = parseThemeColor({ color: color || theme.primaryColor, theme, colorScheme })
   return parsed.isLight ? "var(--mantine-color-black)" : "var(--mantine-color-white)"
 }
 
-export const getPrimaryContrastColor = (theme: MantineTheme, colorScheme: MantineColorScheme): string =>
+/** The text color on a virtual color's filled shade, per scheme (`--mantine-color-<name>-contrast`). */
+export const getVirtualColorContrast = (
+  value: VirtualColor,
+  theme: MantineTheme,
+  colorScheme: MantineColorScheme
+): string =>
   getContrastColor({
-    color: theme.colors[theme.primaryColor]![getPrimaryShade(theme, colorScheme)],
+    color: colorScheme === "dark" ? value.dark : value.light,
+    theme,
+    colorScheme,
+    autoContrast: true
+  })
+
+export const getPrimaryContrastColor = (theme: MantineTheme, colorScheme: MantineColorScheme): string => {
+  const primaryColor = theme.colors[theme.primaryColor]!
+  if (isVirtualColor(primaryColor)) {
+    if (!theme.autoContrast) return "var(--mantine-color-white)"
+    return getVirtualColorContrast(primaryColor, theme, colorScheme)
+  }
+  return getContrastColor({
+    color: primaryColor[getPrimaryShade(theme, colorScheme)],
     theme,
     autoContrast: null
   })
+}
 
 export type MantineVariant =
   | "filled"
@@ -295,8 +316,13 @@ export const defaultVariantColorsResolver: VariantColorsResolver = ({
     return { background: "transparent", hover: "transparent", color: "inherit", border: "none" }
   }
   if (variant === "filled") {
+    const isVirtual = parsed.isThemeColor && parsed.shade === undefined && isVirtualColor(theme.colors[parsed.color])
     const textColor = _autoContrast
-      ? parsed.isLight ? "var(--mantine-color-black)" : "var(--mantine-color-white)"
+      ? isVirtual
+        ? `var(--mantine-color-${parsed.color}-contrast)`
+        : parsed.isLight
+        ? "var(--mantine-color-black)"
+        : "var(--mantine-color-white)"
       : "var(--mantine-color-white)"
     if (parsed.isThemeColor) {
       if (parsed.shade === undefined) {
@@ -326,10 +352,11 @@ export const defaultVariantColorsResolver: VariantColorsResolver = ({
           border: transparentBorder
         }
       }
+      // Mantine 9: a shade of a theme color is a solid tint, with the color's light text.
       return {
-        background: rgba(shadeValue(), 0.1),
-        hover: rgba(shadeValue(), 0.12),
-        color: `var(--mantine-color-${parsed.color}-${Math.min(parsed.shade, 6)})`,
+        background: shadeValue(),
+        hover: darken(shadeValue(), 0.1),
+        color: `var(--mantine-color-${parsed.color}-light-color)`,
         border: transparentBorder
       }
     }
