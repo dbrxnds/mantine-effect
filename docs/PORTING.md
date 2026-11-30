@@ -1,79 +1,97 @@
 # Porting rules
 
-mantine-effect is Mantine (`@mantine/core` 8.3.x) on Effect UI (`@effect/ui`,
-`@effect/ui-kit`), with no React. A port renders **Mantine's DOM**: the same
-elements, class names, `data-*` attributes and CSS variables. The vendored
-`src/styles/mantine.css` then styles it unchanged.
+mantine-effect is Mantine (`@mantine/core` **9.8.3**, `@mantine/notifications` 9.8.3) on Effect UI
+(`@effect/ui`, `@effect/ui-kit`), with no React. The goal is **complete parity, the Effect UI way**:
+
+- A port renders **Mantine's DOM**: the same elements, class names, `data-*` attributes and CSS
+  variables, so the vendored `src/styles/styles.css` (Mantine's CSS + generated responsive rules)
+  styles it unchanged.
+- A port has **every prop and behavior** Mantine has, except where Mantine's mechanism is React's
+  own and Effect UI has a different, idiomatic one (the list under "The Effect UI way").
 
 ## Sources of truth
 
 - Mantine's compiled source is readable: `node_modules/@mantine/core/esm/components/<Name>/<Name>.mjs`
-  (and `esm/core/**`). Port its `varsResolver`, `defaultProps`, `mod`, and
-  markup line by line. Never guess a CSS variable or class.
-- Class maps are generated in `src/core/classes.ts` (`ButtonClasses`, …).
-  Import from there; never hard-code `m_xxxx` hashes.
-- Effect UI: `node_modules/@effect/ui/AGENTS.md` (the repo's `LLMS.md`), `node_modules/@effect/ui/ai-docs/src/10_ui/*.ts`
-  and `node_modules/@effect/ui-kit/src/<Name>.ts` (each kit file's doc
-  comment has a runnable example). Never guess an Effect UI API.
+  (and `esm/core/**`, `esm/components/<Name>/**`). Class maps there are `<Name>.module.mjs`.
+  Port `varsResolver`, `defaultProps`, `mod`, markup and behavior line by line. Never guess.
+- Class maps are generated in `src/core/classes.ts` (`ButtonClasses`, …). Never hard-code `m_xxxx`.
+- Effect UI: `node_modules/@effect/ui/AGENTS.md` (the repo's `LLMS.md`), `node_modules/@effect/ui/ai-docs/src/10_ui/*.ts`,
+  and `node_modules/@effect/ui-kit/src/<Name>.ts` (each kit file's doc comment has a runnable
+  example). Never guess an Effect UI API.
 
-## Core helpers (`src/core`, don't edit)
+## Core (`src/core`, don't edit; report problems)
 
-- `useProps(name, defaultProps, options)`: defaults + `theme.components[name].defaultProps` + options.
-- `createStyles({ name, classes, props, varsResolver })` → `getStyles(selector, { focusable, active, variant, className, style })`:
-  Mantine's `useStyles`, with `classNames`, `styles`, `unstyled`, `attributes`, `vars`.
-- `applyBox(builder, getStyles("root"), { variant, size, mod, box: props, theme })`: Mantine's `Box`
-  (`data-variant`, `data-size`, `mod` → `data-*`, style props, `hiddenFrom`…). Use it on the root.
-- `styled(builder, getStyles, "inner", { mod, style })` for inner elements.
-- `units.ts` (`rem`, `getSize`, `getSpacing`, `getRadius`, `getFontSize`, …), `color.ts`
-  (`getThemeColor`, `parseThemeColor`, `getContrastColor`, `rgba`, `darken`, the variant resolver).
-- `src/components/Button.ts` is the reference stateless port; `src/components/Loader.ts` the smallest.
+- `useProps`, `createStyles` → `getStyles(selector, { focusable, active, variant, className, style })`,
+  `applyBox(builder, styles, { variant, size, mod, box: props, theme })`, `styled(...)` — Mantine's
+  `useProps`/`useStyles`/`Box`, Styles API included. Style props accept responsive values.
+- `units.ts` (`rem`, `em`, `px`, `getSize`…), `color.ts` (Mantine 9 color functions and variant resolver).
+- `responsive.ts` — responsive values (see below). `transitionStyles.ts` + `components/Transition.ts` — transitions.
+- `zIndex.ts` (`getDefaultZIndex`).
+- References: `components/Button.ts` (stateless), `components/Transition.ts` (headless component with
+  Model, Commands, Subscription, events), `components/Tabs.ts` (kit-backed compound).
+
+## The Effect UI way (allowed differences, and only these)
+
+1. **State ownership.** The caller's Model owns values: controlled `value`/`checked`/`opened` +
+   an option mapping the new value to the caller's message (`onChange: (v) => Msg`). Mantine's
+   uncontrolled `defaultValue`/`defaultOpened` and `ref`s are not ported. Interaction state the
+   caller would never store (hover, a typeahead buffer, a measured size, a transition status) lives
+   in an Effect UI component's Model or in a kit component — never dropped.
+2. **Composition.** React context and compound children become explicit data: a `view`/`children`
+   closure handing out parts (`tabs.tab(...)`), a parent options object passed to parts, or an
+   `items` list the kit needs up front.
+3. **Popups use the top layer** through the kit (`Popover`, `Dialog`, `Menu`, `Positioning`…)
+   instead of portals + Floating UI. Positioning options Mantine has (`position`, `offset`, `arrow*`,
+   `middlewares` equivalents the kit supports) must be wired.
+4. **Mantine's own bugs** (props leaked as DOM attributes: `color`, `radius`, `justify`…) aren't copied.
+5. **Element changes the kit requires** (e.g. a kit part only takes a `<div>`), when no kit API
+   avoids them. Prefer the kit's `element` options first.
+
+Everything else is parity work, including:
+
+- **Transitions.** Use `Transition` (headless) wherever Mantine uses `Transition`/`useTransition`
+  (dropdowns, modals, overlays, loaders, collapse, notifications…), with Mantine's
+  `transitionProps` (`transition`, `duration`, `exitDuration`, `timingFunction`, `keepMounted`,
+  `enterDelay`, `exitDelay`) and callbacks as events/options. Kit components own mount/unmount of
+  popups; apply `Transition`'s `styles` to the element Mantine animates. A headless closure returns
+  one node: "nothing" is `h.text("")`.
+- **Responsive props.** Every prop Mantine types as `StyleProp<T>` takes `StyleProp<T>` from
+  `core/responsive.ts`; props that accept arbitrary breakpoint keys or container queries (SimpleGrid,
+  Grid, GridCol, AppShell) take `ResponsiveProp<T>`. Turn per-breakpoint declarations into
+  `resolveResponsive(byBreakpoint, theme)` → add its `className` and `style` to the element; if it
+  returns `css` (arbitrary keys, container queries, properties not in `RESPONSIVE_PROPERTIES`), render
+  `InlineStyles(h, css)` as the first child of the component's root (Mantine renders it before the
+  root). `RESPONSIVE_PROPERTIES` lists the CSS properties/variables the generated sheet covers; if you
+  need another one, report it (don't edit core).
+- Hover/focus/measure behaviors, autosize, number formatting, keyboard handling, `data-*` states,
+  `aria-*` — everything Mantine does.
 
 ## Component shape
 
-- Stateless → a **view function** named like the Mantine component:
-  `export const Badge = <Msg>(h: Html.H<Msg>, options: BadgeOptions<Msg> = {}) => …`.
-  Options interface extends `BoxProps`, `StylesApiProps<Selector>`, `ThemeProps`.
-  Export `<Name>Options`, `<Name>Selector`, and the vars function if useful.
-- Return a builder whose `.children(...)` lands where Mantine puts `children`.
-  When that's the root, return the root builder. When it's nested (Button's
-  label), return the inner builder and wrap with `.forward((inner) => root.children(…, inner, …))`.
-  Components without children (inputs) return their root builder.
-- Slots Mantine takes as `ReactNode` (`leftSection`, `label`, `icon`, `title`…)
-  are typed `View.Input<Msg>`.
-- Events: Mantine's `onChange(value)` becomes an option that maps the new
-  value to the caller's message, e.g. `onChange?: (value: string) => Msg | undefined`.
-  Clicks are `onPress?: Msg` (Button) or `onClick?: Msg`. Controlled values come in as options (`value`, `checked`).
-  Prefer native elements Mantine uses (Mantine's Checkbox/Radio/Switch are native
-  `<input>`s and its CSS depends on `:checked`).
-- Stateful (Mantine keeps internal state: Tabs, Accordion, Menu, Popover, Select…)
-  → build on the matching `@effect/ui-kit` headless component and draw Mantine's
-  markup with its parts. Effect UI rule: the caller owns the value (controlled
-  `value` prop + an event/`onChange`), the kit owns interaction state. Where Mantine
-  only offers uncontrolled state the caller can't hold (PasswordInput's
-  visibility), write an `Html.component` with a Schema Model, `UiSchema.TaggedEnum`
-  messages and `events`, following LLMS.md naming (past-tense facts:
-  `ClickedToggle`, events `Toggled`, `RequestedOpen`…).
-- Ids: Mantine uses `useId`. Here take `id?: string`; when absent derive one with
-  `h.id("mantine-<Name>", key)` where `key` is `options.name` or the label when it's
-  a string. Use the same `-label`, `-description`, `-error` suffixes as Mantine.
-- No React idioms (hooks, context, refs, portals). No new dependencies.
-
-## Divergences
-
-Write every place the port can't match Mantine in the file's header comment, under
-"Declared divergences" (see Button.ts). Typical ones: no enter/exit `Transition`
-animations, no portals (popups use the top layer via the kit), no responsive
-(object) values for style props.
+- Stateless → a view function named like the Mantine component:
+  `export const Badge = <Msg>(h: Html.H<Msg>, options: BadgeOptions<Msg> = {}) => …`, options extending
+  `BoxProps`, `StylesApiProps<Selector>`, `ThemeProps`. Export `<Name>Options`, `<Name>Selector`, vars fn.
+- Return the builder where Mantine puts `children` (root, or a nested hole via `.forward`).
+- `ReactNode` props are `View.Input<Msg>`. Clicks are `onPress?: Msg`-style message options.
+- Stateful → kit component, or an `Html.component` with Schema Model, `UiSchema.TaggedEnum` messages,
+  `events`, Commands and Subscriptions, following the naming rules in AGENTS.md (past-tense facts).
+- Ids: `id?: string`, else `h.id("mantine-<Name>", options.name ?? labelIfString)`; Mantine's suffixes.
+- No React idioms. No new dependencies (ask if one seems unavoidable).
 
 ## Tests (`test/<name>.test.ts`)
 
-- Parity first: `expectParity((h) => Port(h, opts).children("x"), m(MantineComponent, props, "x"))`
-  from `test/parity.ts`, inside `it.effect`. It renders both to HTML and compares
-  the trees (class sets, style maps, ids renamed, `data-x=""` ≡ `data-x="true"`).
-  Cover the default, each variant/size/color path of the varsResolver, sections,
-  disabled/error states, and style props. A real Mantine quirk the port shouldn't copy
-  (e.g. Button leaking `justify` as a DOM attribute) is noted in the test and skipped.
-- Behaviour: for anything stateful or with events, a `Scene`/`HtmlScene`/`Story`
-  test (see `ai-docs/src/10_ui/50_testing.ts`) that clicks/types and checks the
-  emitted message or Model.
-- `pnpm test test/<name>.test.ts` and `pnpm check` must pass for your files.
+- Parity: `expectParity((h) => Port(h, opts).children("x"), m(MantineComponent, props, "x"), { mantineQuirks: ["color"] })`
+  from `test/parity.ts`, inside `it.effect`. It compares trees (class sets, style maps, ids renamed,
+  `data-x=""` ≡ `"true"`), applies both sides' style rules per media/container query (so responsive
+  output compares by effect, not by delivery), removes React 19's image preload links, and drops
+  `mantineQuirks` attributes from Mantine's side. Use it instead of local normalizers.
+  `test/overlayParity.ts` projects popups where the kit owns ARIA/ids. Both files are shared: don't
+  edit them; if you need more, write a local helper and report it.
+- Cover every branch of `varsResolver`/`mod`, sizes, variants, states, responsive values, transitions.
+- Behavior: Story/HtmlScene/HtmlPlay tests for every interaction and Command.
+- `pnpm test test/<file>.test.ts` and `pnpm check` (filtered to your files) must pass.
+
+## Divergences
+
+Each file header lists "Declared divergences" — only items from "The Effect UI way" list above, each
+with the reason. Anything else is a bug to fix.

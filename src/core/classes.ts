@@ -61,6 +61,7 @@ export const ModalClasses = {"root":"m_9df02822","content":"m_54c44539","inner":
 export const ModalBaseClasses = {"title":"m_615af6c9","header":"m_b5489c3c","inner":"m_60c222c7","content":"m_fd1ab0aa","close":"m_606cb269","body":"m_5df29311"} as const
 export const NavLinkClasses = {"root":"m_f0824112","description":"m_57492dcc","section":"m_690090b5","label":"m_1f6ac4c4","body":"m_f07af9d2","children":"m_e17b862f","chevron":"m_1fd8a00b"} as const
 export const NotificationClasses = {"root":"m_a513464","icon":"m_a4ceffb","loader":"m_b0920b15","body":"m_a49ed24","title":"m_3feedf16","description":"m_3d733a3a","closeButton":"m_919a4d88"} as const
+export const NotificationsClasses = {"root":"m_b37d9ac7","notification":"m_5ed0edd0","progress":"m_836192","notifications-progress":"m_5f780017","notifications-progress-fade-in":"m_bb245a60"} as const
 export const NumberInputClasses = {"root":"m_e2f5cd4e","controls":"m_95e17d22","control":"m_80b4b171"} as const
 export const OverflowListClasses = {"root":"m_f62ab2af"} as const
 export const OverlayClasses = {"root":"m_9814e45f"} as const
