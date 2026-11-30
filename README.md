@@ -3,6 +3,18 @@
 [Mantine](https://mantine.dev) 9 (`@mantine/core` 9.8.3, `@mantine/notifications` 9.8.3) ported to
 [Effect UI](https://github.com/Effect-TS/ui) (`@effect/ui` + `@effect/ui-kit`). No React.
 
+**Docs: https://dbrxnds.github.io/mantine-effect/**. mantine.dev ported page by page, with live demos.
+
+> **A direct port of Mantine, with all credit to Mantine.** Mantine's components, design, CSS,
+> theme, docs and demos are the work of [Vitaly Rtishchev](https://github.com/rtivital) and the
+> [Mantine contributors](https://github.com/mantinedev/mantine/graphs/contributors). This project
+> only translates them to Effect UI. It is not a fork and has no intention of splitting away from
+> Mantine: it follows every Mantine release, version for version, and Mantine stays the source of
+> truth for its API, behavior and design. Mantine's own CSS is imported from the `@mantine/*`
+> packages, not copied. Bugs and ideas about Mantine itself belong
+> [upstream](https://github.com/mantinedev/mantine). If Mantine is useful to you,
+> [support Mantine](https://mantine.dev/support/).
+
 Each port renders **Mantine's DOM**, so Mantine's stylesheet styles it unchanged. That means the same
 elements, class names, `data-*` attributes and CSS variables. Each port also has Mantine's props and
 behavior, written the Effect UI way:
@@ -111,7 +123,7 @@ lists its instances.
 
 ## Verification
 
-`pnpm test` runs 2,384 tests in 86 files:
+`pnpm test` runs 2,385 tests in 86 files:
 
 - **Parity.** `test/parity.ts` renders each port with Effect UI's server renderer and the same
   component with real `@mantine/core` 9.8.3 in React, then compares the DOM trees. It compares
@@ -127,16 +139,74 @@ lists its instances.
   class maps.
 - **Demo.** `test/demo.test.ts` server-renders the kitchen-sink app and drives it on the test host.
 
+## Docs
+
+`site/` is mantine.dev ported to this package: every component page, every demo and the theming
+and styles guides, at the same paths (`/core/badge` here is `/core/badge` there). The site is an
+Effect UI app built with the port. Pages are Markdown compiled by Effect UI's Markdown plugin,
+demos are one file each and show their own source, the Props tab is generated from the port's
+`*Options` interfaces and the Styles API tab from Mantine's own data. `site/PORTING-DOCS.md` is the
+guide for porting a page, and `test/docs.test.ts` checks every page and server-renders every demo.
+
+## Following Mantine
+
+The version of `mantine-effect` is the Mantine version it ports. `.github/workflows/mantine-sync.yml`
+runs daily:
+
+- **Releases.** When npm has a newer stable `@mantine/core`, the job ports the next release. It
+  bumps the pins and this package's version, regenerates the class maps, stylesheets and docs
+  data, and has Claude port the upstream changes to the components and the docs, following
+  `docs/PORTING.md` and `site/PORTING-DOCS.md`. Then it runs `pnpm check`, `pnpm test` and
+  `pnpm build:docs` and opens a PR listing every upstream commit. When the PR passes, it merges
+  it, tags `v<version>`, publishes a GitHub release and redeploys the docs. When it fails, the PR
+  waits with the `needs-attention` label. Releases are ported one at a time, in order.
+- **Commits.** Mantine's commits on master since the pinned release are kept in the "Mantine
+  upstream: unreleased changes" issue. They're ported when Mantine releases them, because the parity
+  tests compare against the published packages.
+
+The porting step needs a `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or
+`ANTHROPIC_API_KEY` repository secret. Without one, the PR carries the mechanical bump only.
+`scripts/sync/` holds the steps, which also run locally (`node scripts/sync/check.mjs`).
+
 ## Scripts
 
 ```sh
 pnpm install
 pnpm test           # parity, differential, behaviour and demo tests
 pnpm check          # tsc (strict, exactOptionalPropertyTypes)
-pnpm dev            # demo kitchen sink on http://localhost:5199
+pnpm dev            # demo kitchen sink on http://localhost:5199, with DevTools
+pnpm dev:docs       # docs site on http://localhost:5299, with DevTools
+pnpm build:docs     # regenerate docs data and build the site to site/dist
 pnpm build:demo
 pnpm gen            # regenerate class maps, stylesheets and index after bumping Mantine
 ```
 
-`@effect/ui` is in public preview and installs from `pkg.pr.new` snapshots. Mantine is MIT licensed,
-© Vitaly Rtishchev.
+## DevTools
+
+`pnpm dev` and `pnpm dev:docs` run the demo and the docs with the [Effect UI DevTools](https://github.com/Effect-TS/ui)
+(`@effect/ui-devtools`), set up in `demo/vite.config.ts` and `site/vite.config.ts` with `DevToolsVite.plugin`, in development
+only:
+
+- **The inspector overlay** opens from the bottom-right corner. It shows every component instance
+  (each `Transition`, `ComboboxStore`, `FloatingIndicator`, `ScrollArea`…), its Model and what each
+  message changed. It also has the causal chain from a click to the Commands it started, and the
+  Subscriptions and mounts. **Pick** jumps from an element to the instance that drew it, and
+  **Time travel** repaints the page at any earlier entry.
+- **Hot reload** updates edited components in place and keeps their Models.
+- **The MCP server** at `http://127.0.0.1:4774/mcp` lets an agent read the log, inspect state and
+  send messages (`dispatch` is on for the demo). `http://127.0.0.1:4774` shows the same panel in a
+  tab of its own.
+
+```json
+{ "mcpServers": { "effect-ui": { "type": "http", "url": "http://127.0.0.1:4774/mcp" } } }
+```
+
+## Credits and license
+
+All credit for Mantine goes to [Vitaly Rtishchev](https://github.com/rtivital) and the
+[Mantine contributors](https://github.com/mantinedev/mantine/graphs/contributors). Mantine is MIT
+licensed, © Vitaly Rtishchev. The docs' text and demos are ported from
+[mantine.dev](https://mantine.dev) and every page links back to its original. This port is MIT
+licensed under the same terms.
+
+`@effect/ui` is in public preview and installs from `pkg.pr.new` snapshots.

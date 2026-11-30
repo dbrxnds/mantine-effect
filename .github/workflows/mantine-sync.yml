@@ -1,0 +1,179 @@
+name: Mantine sync
+
+# Daily: follow Mantine's releases and commits.
+#
+# 1. Unreleased commits: keeps the "Mantine upstream: unreleased changes" issue
+#    up to date with mantinedev/mantine master since the pinned release.
+# 2. Releases: when npm has a newer stable @mantine/core, ports the next one:
+#    bumps the pins and this package's version to it, regenerates the class maps,
+#    stylesheets and docs data, has Claude port the upstream changes (components
+#    and docs, per docs/PORTING.md and site/PORTING-DOCS.md), runs the checks and
+#    opens a PR. A green PR is merged, which releases v<version> and redeploys the
+#    docs. A red one waits for review with the `needs-attention` label.
+#
+# Releases are ported one at a time, in order. Run it by hand with a version to
+# port that one.
+#
+# Secrets: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY
+# for the porting step. Without either, the PR has the mechanical bump only.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Mantine version to port (default: the next release after the pinned one)"
+        required: false
+
+concurrency:
+  group: mantine-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+  id-token: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          git config user.name "mantine-sync[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Track unreleased upstream commits
+        run: |
+          count=$(node scripts/sync/unreleased.mjs)
+          title="Mantine upstream: unreleased changes"
+          gh label create upstream --color 339af0 --description "Mantine upstream tracking" 2>/dev/null || true
+          issue=$(gh issue list --label upstream --state all --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ -z "$issue" ]; then
+            [ "$count" = "0" ] || gh issue create --title "$title" --label upstream --body-file sync/UNRELEASED.md
+          else
+            gh issue edit "$issue" --body-file sync/UNRELEASED.md
+            if [ "$count" = "0" ]; then gh issue close "$issue" 2>/dev/null || true; else gh issue reopen "$issue" 2>/dev/null || true; fi
+          fi
+
+      - name: Find the next release
+        id: check
+        run: |
+          node scripts/sync/check.mjs
+          if [ -n "${{ inputs.version }}" ]; then
+            echo "next=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+            echo "behind=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip if a sync PR is already open
+        id: open
+        if: steps.check.outputs.behind == 'true'
+        run: |
+          branch="sync/mantine-${{ steps.check.outputs.next }}"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "A PR for $branch is open; leaving it to its review."
+          fi
+
+      - name: Bump and regenerate
+        if: steps.check.outputs.behind == 'true' && steps.open.outputs.skip != 'true'
+        run: |
+          git switch -c "${{ steps.open.outputs.branch }}"
+          node scripts/sync/bump.mjs "${{ steps.check.outputs.next }}"
+          pnpm install --no-frozen-lockfile
+          pnpm gen
+          pnpm gen:docs
+          node scripts/sync/upstream-diff.mjs "${{ steps.check.outputs.current }}" "${{ steps.check.outputs.next }}"
+          mkdir -p sync/releases
+          cp sync/UPSTREAM.md "sync/releases/${{ steps.check.outputs.next }}.md"
+
+      - name: Port the upstream changes with Claude
+        if: steps.check.outputs.behind == 'true' && steps.open.outputs.skip != 'true' && env.HAS_CLAUDE == 'true'
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          claude_args: >-
+            --model claude-opus-5-5
+            --max-turns 400
+            --allowedTools "Bash,Read,Write,Edit,Glob,Grep,WebFetch"
+          prompt: |
+            This repo is mantine-effect: Mantine ported to Effect UI. It has just been bumped from
+            Mantine ${{ steps.check.outputs.current }} to ${{ steps.check.outputs.next }}: the pins,
+            the generated class maps and stylesheets (`pnpm gen`) and the docs data (`pnpm gen:docs`).
+            Port everything that release changed.
+
+            `sync/UPSTREAM.md` lists the release notes, the commits and the changed files by area.
+            Mantine's source at both versions: `node site/scripts/upstream.mjs <version>` prints the
+            path of a checkout (diff them with `git diff --no-index`).
+
+            1. Components and core: port each change to `src/` the Effect UI way, as `docs/PORTING.md`
+               says. Keep the DOM, classes and CSS variables identical to Mantine's. Update each
+               file's header if its divergences change. Add or update tests in `test/` for every
+               behaviour change. A new component gets a file, tests and a parity test, like the others.
+            2. Docs: port the changed pages and demos to `site/`, as `site/PORTING-DOCS.md` says. A new
+               component gets its page. A changed demo is changed here too.
+            3. Run `pnpm check` and `pnpm test` until both pass. Then `pnpm build:docs`.
+            4. Append to `sync/releases/${{ steps.check.outputs.next }}.md` a section "## Port" with one
+               line per upstream change: what you did, or why it doesn't apply to the port.
+
+            Don't commit, push or open a PR: the workflow does that after you finish.
+
+      - name: Check
+        id: verify
+        if: steps.check.outputs.behind == 'true' && steps.open.outputs.skip != 'true'
+        run: |
+          status=pass
+          pnpm check > /tmp/check.log 2>&1 || status=fail
+          pnpm test > /tmp/test.log 2>&1 || status=fail
+          pnpm build:docs > /tmp/docs.log 2>&1 || status=fail
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          tail -40 /tmp/check.log /tmp/test.log /tmp/docs.log
+
+      - name: Open the PR
+        id: pr
+        if: steps.check.outputs.behind == 'true' && steps.open.outputs.skip != 'true'
+        run: |
+          next="${{ steps.check.outputs.next }}"
+          git add -A
+          git reset -q sync/UPSTREAM.md sync/UNRELEASED.md 2>/dev/null || true
+          git commit -q -m "Port Mantine $next"
+          git push -f origin HEAD
+          {
+            echo "Ports [Mantine $next](https://github.com/mantinedev/mantine/releases/tag/$next) and releases mantine-effect $next."
+            echo
+            echo "Checks (\`pnpm check\`, \`pnpm test\`, \`pnpm build:docs\`): **${{ steps.verify.outputs.status }}**"
+            echo
+            cat "sync/releases/$next.md"
+          } > /tmp/body.md
+          gh label create needs-attention --color e8590c --description "Sync needs a person" 2>/dev/null || true
+          url=$(gh pr create --title "Port Mantine $next" --body-file /tmp/body.md --base main --head "${{ steps.open.outputs.branch }}")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          if [ "${{ steps.verify.outputs.status }}" != "pass" ]; then gh pr edit "$url" --add-label needs-attention; fi
+
+      - name: Merge, release and deploy
+        if: steps.verify.outputs.status == 'pass' && steps.pr.outputs.url != ''
+        run: |
+          gh pr merge "${{ steps.pr.outputs.url }}" --squash --delete-branch
+          # A merge made with the workflow's token starts no push workflows, so start them.
+          gh workflow run release.yml --ref main
+          gh workflow run pages.yml --ref main
+          gh workflow run cloudflare.yml --ref main

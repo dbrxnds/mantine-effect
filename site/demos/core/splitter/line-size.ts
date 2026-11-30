@@ -1,0 +1,71 @@
+import { UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
+import { Splitter } from "mantine-effect"
+import type { ConfiguratorDemo } from "../../../src/doc/Demo.ts"
+
+// Mantine's panes center their label
+const centered = { display: "flex", alignItems: "center", justifyContent: "center" }
+
+const Msg = UiSchema.TaggedEnum({
+  ResizedPanes: { sizes: Schema.Array(Schema.Union([Schema.Number, Schema.String])) }
+})
+
+const SplitterLineSizeDemo = Html.component({
+  name: "SplitterLineSizeDemo",
+  props: Schema.Struct({ lineSize: Schema.Number }),
+  model: Schema.Struct({ sizes: Schema.Array(Schema.Union([Schema.Number, Schema.String])) }),
+  message: Msg
+}).make({
+  init: () => ({ sizes: [50, 50] }),
+  update: ($, { sizes }) => $.evolve({ sizes }),
+  view: (h, model) =>
+    Splitter(h, {
+      ...h.props,
+      sizes: model.sizes,
+      onSizeChange: (sizes) => Msg.ResizedPanes({ sizes }),
+      h: 200,
+      panes: [
+        { defaultSize: 50, min: 20, bg: "blue", c: "white", fw: 500, style: centered, children: "First pane" },
+        { defaultSize: 50, min: 20, bg: "teal", c: "white", fw: 500, style: centered, children: "Second pane" }
+      ]
+    })
+})
+
+export const configurator: ConfiguratorDemo = {
+  render: (h, props) => SplitterLineSizeDemo(h, { props: { lineSize: props.lineSize } }),
+  code: `
+import { UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
+import { Splitter } from "mantine-effect"
+
+const Msg = UiSchema.TaggedEnum({
+  ResizedPanes: { sizes: Schema.Array(Schema.Union([Schema.Number, Schema.String])) }
+})
+
+const Demo = Html.component({
+  name: "Demo",
+  model: Schema.Struct({ sizes: Schema.Array(Schema.Union([Schema.Number, Schema.String])) }),
+  message: Msg
+}).make({
+  init: () => ({ sizes: [50, 50] }),
+  update: (\$, { sizes }) => \$.evolve({ sizes }),
+  view: (h, model) =>
+    Splitter(h, {
+      sizes: model.sizes,
+      onSizeChange: (sizes) => Msg.ResizedPanes({ sizes }),
+      h: 200{{, props}},
+      panes: [
+        { defaultSize: 50, min: 20, bg: "blue", children: "First pane" },
+        { defaultSize: 50, min: 20, bg: "teal", children: "Second pane" }
+      ]
+    })
+})
+`,
+  controls: [
+    { prop: "lineSize", type: "number", initialValue: 2, libraryValue: 2, min: 1, max: 10, step: 1 }
+  ]
+}
+
+export const meta = { centered: true, maxWidth: "100%" }

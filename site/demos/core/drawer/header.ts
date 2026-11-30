@@ -1,0 +1,31 @@
+import { UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
+import { Button, Drawer } from "mantine-effect"
+
+const Msg = UiSchema.TaggedEnum({ ClickedOpenDrawer: {}, RequestedCloseDrawer: {} })
+
+export const Demo = Html.component({
+  name: "DrawerHeaderDemo",
+  model: Schema.Struct({ opened: Schema.Boolean }),
+  message: Msg
+}).make({
+  init: () => ({ opened: false }),
+  update: ($, message) =>
+    Msg.match(message, {
+      ClickedOpenDrawer: () => $.evolve({ opened: true }),
+      RequestedCloseDrawer: () => $.evolve({ opened: false })
+    }),
+  view: (h, model) =>
+    h.div.children(
+      Drawer(h, {
+        opened: model.opened,
+        onClose: Msg.RequestedCloseDrawer(),
+        withCloseButton: false,
+        children: "Drawer without header, press escape or click on overlay to close"
+      }),
+      Button(h, { variant: "default", onPress: Msg.ClickedOpenDrawer() }).children("Open Drawer")
+    )
+})
+
+export const meta = { centered: true }

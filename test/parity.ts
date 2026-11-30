@@ -25,7 +25,7 @@ import { Effect, Schema } from "effect"
 import { createElement, type ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { Window } from "happy-dom"
-import { responsiveCss } from "../src/core/responsive.ts"
+import { responsivePropertyCss } from "../src/core/responsive.ts"
 import { DEFAULT_THEME, mergeMantineTheme } from "../src/core/theme.ts"
 
 const window = new Window()
@@ -145,7 +145,9 @@ const portRules = (theme: object | undefined): Array<Rule> => {
   const key = JSON.stringify(merged.breakpoints)
   let rules = generatedRules.get(key)
   if (!rules) {
-    rules = parseRules(responsiveCss(merged))
+    // Mantine renders with `withGlobalClasses: false`, so the hiddenFrom/visibleFrom
+    // rules stay out on both sides (test/visibility.test.ts compares those).
+    rules = parseRules(responsivePropertyCss(merged))
     generatedRules.set(key, rules)
   }
   return rules

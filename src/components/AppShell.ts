@@ -1293,7 +1293,7 @@ export const AppShellSection = <Msg, T extends Html.ContainerTag = "div">(
   h: Html.H<Msg>,
   options: AppShellSectionOptions<T>
 ): BoxElement<Msg, T> => {
-  const props = useProps("AppShellResizeSectionName", null, options)
+  const props = useProps("AppShellSection", null, options)
   const ctx = props.appShell
   const own = mergeStylesApi<AppShellSelector>(undefined, props)
   const resolved = ctx.getStyles("section", {

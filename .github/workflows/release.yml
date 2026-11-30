@@ -1,0 +1,47 @@
+name: Release
+
+# mantine-effect's version is the Mantine version it ports. When main carries a
+# version with no tag yet, tag it v<version> and publish a GitHub release with the
+# upstream release notes and what the port changed.
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mantine=$(node -p "require('./package.json').dependencies['@mantine/core']")
+          if [ "$version" != "$mantine" ]; then
+            echo "package version $version doesn't match @mantine/core $mantine; not releasing"
+            exit 0
+          fi
+          if git rev-parse "v$version" >/dev/null 2>&1; then
+            echo "v$version is already released"
+            exit 0
+          fi
+          notes="sync/releases/$version.md"
+          {
+            echo "mantine-effect $version ports [Mantine $version](https://github.com/mantinedev/mantine/releases/tag/$version)."
+            echo
+            echo "Docs: https://dbrxnds.github.io/mantine-effect/"
+            echo
+            if [ -f "$notes" ]; then cat "$notes"; fi
+          } > /tmp/notes.md
+          git tag "v$version"
+          git push origin "v$version"
+          gh release create "v$version" --title "v$version" --notes-file /tmp/notes.md

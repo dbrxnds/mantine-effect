@@ -1,8 +1,8 @@
 {
   "name": "mantine-effect",
-  "version": "0.0.0",
+  "version": "9.8.3",
   "private": true,
-  "description": "Mantine ported to Effect UI: Mantine's components, theme and CSS on @effect/ui + @effect/ui-kit, with no React",
+  "description": "A direct port of Mantine (all credit to Mantine) to Effect UI: Mantine's components, theme and CSS on @effect/ui + @effect/ui-kit, following every Mantine release. No React.",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -10,7 +10,10 @@
     "build:demo": "vite build demo",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "gen": "node scripts/gen-classes.mjs && node scripts/gen-styles.mjs && node scripts/gen-index.mjs"
+    "gen": "node scripts/gen-classes.mjs && node scripts/gen-styles.mjs && node scripts/gen-index.mjs",
+    "dev:docs": "node site/scripts/gen-icons.mjs && vite site",
+    "gen:docs": "node site/scripts/gen-styles-api.mjs && node site/scripts/gen-props.mjs && node site/scripts/gen-icons.mjs",
+    "build:docs": "pnpm gen:docs && vite build site"
   },
   "dependencies": {
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@main",
@@ -21,10 +24,16 @@
     "effect": "^4.1.7"
   },
   "devDependencies": {
+    "@effect/platform-node": "4.1.7",
+    "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@main",
     "@effect/vitest": "https://pkg.pr.new/Effect-TS/effect/@effect/vitest@main",
+    "@phosphor-icons/core": "^2.1.1",
+    "@types/prismjs": "^1.26.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "happy-dom": "^21.0.4",
+    "oxc-parser": "^0.161.0",
+    "prismjs": "1.30.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
@@ -35,9 +44,14 @@
     ".": "./src/index.ts",
     "./styles.css": "./src/styles/styles.css",
     "./styles.layer.css": "./src/styles/styles.layer.css",
-    "./styles/responsive.css": "./src/styles/responsive.css"
+    "./styles/responsive.css": "./src/styles/responsive.css",
+    "./styles/port.css": "./src/styles/port.css"
   },
   "sideEffects": [
     "*.css"
-  ]
+  ],
+  "imports": {
+    "#icons": "./site/src/generated/icons.ts"
+  },
+  "packageManager": "pnpm@10.23.0"
 }

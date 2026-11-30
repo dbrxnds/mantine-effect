@@ -2,3 +2,7 @@ node_modules
 dist
 demo/dist
 *.log
+site/.upstream/
+site/dist/
+sync/UPSTREAM.md
+sync/UNRELEASED.md

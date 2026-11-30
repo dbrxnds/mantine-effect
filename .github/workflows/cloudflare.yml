@@ -1,0 +1,57 @@
+name: Docs (Cloudflare Pages)
+
+# Optional second host: deploys the docs to Cloudflare Pages, main to production and
+# a pull request to a preview at <branch>.mantine-effect.pages.dev. Runs only when the
+# CLOUDFLARE_API_TOKEN (Pages: Edit) and CLOUDFLARE_ACCOUNT_ID secrets are set.
+# The primary host is GitHub Pages (pages.yml).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HAS_CLOUDFLARE: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      deployments: write
+      pull-requests: write
+    steps:
+      - if: env.HAS_CLOUDFLARE != 'true'
+        run: echo "No CLOUDFLARE_API_TOKEN secret; skipping the Cloudflare deploy."
+      - uses: actions/checkout@v4
+        if: env.HAS_CLOUDFLARE == 'true'
+      - uses: pnpm/action-setup@v4
+        if: env.HAS_CLOUDFLARE == 'true'
+      - uses: actions/setup-node@v4
+        if: env.HAS_CLOUDFLARE == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      - if: env.HAS_CLOUDFLARE == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: env.HAS_CLOUDFLARE == 'true'
+        run: pnpm build:docs
+      - name: Deploy to Cloudflare Pages
+        id: deploy
+        if: env.HAS_CLOUDFLARE == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site/dist --project-name=mantine-effect --branch=${{ github.head_ref || github.ref_name }} --commit-dirty=true
+      - name: Comment the preview URL
+        if: env.HAS_CLOUDFLARE == 'true' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: gh pr comment ${{ github.event.number }} --edit-last --create-if-none --body "Docs preview: $URL"

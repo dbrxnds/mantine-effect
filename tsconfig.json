@@ -20,5 +20,5 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": []
   },
-  "include": ["src", "test", "demo/src"]
+  "include": ["src", "test", "demo/src", "site/src", "site/demos", "site/vite", "site/vite.config.ts"]
 }

@@ -120,10 +120,26 @@ export const RESPONSIVE_PROPERTIES: ReadonlyArray<string> = [
 const RESPONSIVE_SET: ReadonlySet<string> = new Set(RESPONSIVE_PROPERTIES)
 
 /**
- * The generated rules for a theme's breakpoints. Bases first, then each
- * breakpoint in ascending width, so a later (wider) rule wins.
+ * The `hiddenFrom` / `visibleFrom` classes for a theme's breakpoints: Mantine's
+ * `MantineClasses`, which MantineProvider writes as a `<style>` at runtime.
+ * Here they ship with the responsive rules.
  */
-export const responsiveCss = (theme: Pick<MantineTheme, "breakpoints">): string => {
+export const visibilityCss = (theme: Pick<MantineTheme, "breakpoints">): string =>
+  Object.keys(theme.breakpoints).map((breakpoint) => {
+    const value = theme.breakpoints[breakpoint]!
+    const isPx = value.includes("px")
+    const width = px(value) as number
+    const max = isPx ? `${width - 0.1}px` : em(width - 0.1)
+    const min = isPx ? `${width}px` : em(width)
+    return `@media (max-width: ${max}) {.mantine-visible-from-${breakpoint} {display: none !important;}}` +
+      `@media (min-width: ${min}) {.mantine-hidden-from-${breakpoint} {display: none !important;}}`
+  }).join("")
+
+/**
+ * The rules of responsive values for a theme's breakpoints. Bases first, then
+ * each breakpoint in ascending width, so a later (wider) rule wins.
+ */
+export const responsivePropertyCss = (theme: Pick<MantineTheme, "breakpoints">): string => {
   const rule = (breakpoint: string) =>
     RESPONSIVE_PROPERTIES.map((property) =>
       `.${responsiveClass(breakpoint, property)}{${kebab(property)}:var(${responsiveVar(breakpoint, property)})}`
@@ -132,6 +148,13 @@ export const responsiveCss = (theme: Pick<MantineTheme, "breakpoints">): string 
     .map(({ value }) => `@media (min-width: ${theme.breakpoints[value]}){${rule(value)}}`)
   return [rule("base"), ...media].join("\n")
 }
+
+/**
+ * Everything the port generates for a theme's breakpoints: the responsive
+ * values' rules, then the `hiddenFrom` / `visibleFrom` classes.
+ */
+export const responsiveCss = (theme: Pick<MantineTheme, "breakpoints">): string =>
+  [responsivePropertyCss(theme), visibilityCss(theme)].join("\n")
 
 /** Declarations per breakpoint: `base` and theme keys (or arbitrary widths). */
 export type ResponsiveDeclarations = Readonly<Record<string, Readonly<Record<string, string | undefined>>>>

@@ -1,0 +1,1 @@
+`{{component}}` supports the [Styles API](/styles/styles-api): you can add styles to any inner element of the component with the `classNames`, `styles` and `attributes` options, and change its CSS variables with `vars`. The port renders Mantine's DOM, so these are Mantine's selectors, variables and data attributes. Learn more in the [Styles API guide](/styles/styles-api).
