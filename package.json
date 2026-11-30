@@ -1,0 +1,33 @@
+{
+  "name": "mantine-effect",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Mantine ported to Effect UI: Mantine's components, theme and CSS on @effect/ui + @effect/ui-kit, with no React",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite demo",
+    "build:demo": "vite build demo",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "sync-css": "node scripts/sync-css.mjs"
+  },
+  "dependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@main",
+    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@main",
+    "effect": "^4.1.7"
+  },
+  "devDependencies": {
+    "@effect/vitest": "https://pkg.pr.new/Effect-TS/effect/@effect/vitest@main",
+    "@mantine/core": "^8.3.18",
+    "@mantine/hooks": "^8.3.18",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "happy-dom": "^21.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}
