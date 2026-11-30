@@ -29,5 +29,13 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
-  }
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles/mantine.css": "./src/styles/mantine.css",
+    "./styles/mantine.layer.css": "./src/styles/mantine.layer.css"
+  },
+  "sideEffects": [
+    "*.css"
+  ]
 }

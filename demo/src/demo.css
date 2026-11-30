@@ -1,0 +1,15 @@
+/* Demo-only: plain triggers for Menu and Tooltip, which take a bare <button>. */
+.demo-plain-button {
+  font: inherit;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  height: calc(2.25rem * var(--mantine-scale));
+  padding: 0 var(--mantine-spacing-md);
+  border-radius: var(--mantine-radius-default);
+  border: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-default);
+  color: var(--mantine-color-default-color);
+  cursor: pointer;
+}
+.demo-plain-button:hover { background: var(--mantine-color-default-hover); }
+body { background: var(--mantine-color-body); }

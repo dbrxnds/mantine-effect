@@ -35,9 +35,9 @@ export const renderEffect = (view: (h: Html.H<never>) => View.Input<never, never
   )
 }
 
-export const renderMantine = (element: ReactElement): string =>
+export const renderMantine = (element: ReactElement, theme?: object): string =>
   renderToStaticMarkup(
-    createElement(MantineProvider, { withCssVariables: false, withGlobalClasses: false }, element)
+    createElement(MantineProvider, { withCssVariables: false, withGlobalClasses: false, theme: theme as any }, element)
   )
 
 export interface NormalNode {
@@ -130,10 +130,14 @@ export const normalizeMantine = (html: string): ReadonlyArray<NormalNode | strin
  */
 export const expectParity = (
   port: (h: Html.H<never>) => View.Input<never, never>,
-  mantine: ReactElement
+  mantine: ReactElement,
+  options: {
+    /** A theme override for Mantine's provider; bind the same one on the port's side with `createMantine`. */
+    readonly theme?: object | undefined
+  } = {}
 ): Effect.Effect<void> =>
   Effect.map(renderEffect(port), (portHtml) => {
-    const mantineHtml = renderMantine(mantine)
+    const mantineHtml = renderMantine(mantine, options.theme)
     try {
       assert.deepStrictEqual(normalizeEffect(portHtml), normalizeMantine(mantineHtml))
     } catch (error) {

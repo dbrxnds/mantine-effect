@@ -200,7 +200,7 @@ export const pickStyleProps = (props: object): MantineStyleProps => {
 }
 
 /** What `Box` adds to an element besides `getStyles`' class and style. */
-export interface BoxOptions {
+export interface ApplyBoxOptions {
   readonly variant?: string | undefined
   readonly size?: string | number | undefined
   readonly mod?: Mod | null | undefined | false
@@ -221,7 +221,7 @@ type Builder = {
  * Mantine's `Box`: writes a resolved element's class, style and `data-*`
  * attributes on a builder, and returns the builder with its type intact.
  */
-export const applyBox = <B extends Builder>(element: B, styles: ResolvedStyles, options: BoxOptions = {}): B => {
+export const applyBox = <B extends Builder>(element: B, styles: ResolvedStyles, options: ApplyBoxOptions = {}): B => {
   const theme = options.theme ?? DEFAULT_THEME
   const box = options.box
   const inline = box ? parseStyleProps(box, theme) : {}
@@ -238,8 +238,13 @@ export const applyBox = <B extends Builder>(element: B, styles: ResolvedStyles, 
     "data-variant": options.variant,
     "data-size": isNumberLike(size) ? undefined : (size as string | undefined) || undefined,
     ...getBoxMod(options.mod),
-    ...styles.attributes,
-    ...options.attrs
+    ...styles.attributes
+  }
+  // Attributes written last, as Mantine's `...others`. A component passes
+  // its optional attributes through even when unset; `undefined` there
+  // mustn't erase one the caller set with `attributes.root`.
+  for (const [name, value] of Object.entries(options.attrs ?? {})) {
+    if (value !== undefined) attributes[name] = value
   }
   let out = element
   if (className) out = out.class(className)
@@ -252,5 +257,5 @@ export const styled = <B extends Builder>(
   element: B,
   getStyles: (selector: any, options?: GetStylesOptions) => ResolvedStyles,
   selector: string,
-  options: GetStylesOptions & Omit<BoxOptions, "box"> = {}
+  options: GetStylesOptions & Omit<ApplyBoxOptions, "box"> = {}
 ): B => applyBox(element, getStyles(selector, options), options)
