@@ -40,8 +40,9 @@ mantine-effect is Mantine (`@mantine/core` **9.8.3**, `@mantine/notifications` 9
 2. **Composition.** React context and compound children become explicit data: a `view`/`children`
    closure handing out parts (`tabs.tab(...)`), a parent options object passed to parts, or an
    `items` list the kit needs up front.
-3. **Popups use the top layer** through the kit (`Popover`, `Dialog`, `Menu`, `Positioning`…)
-   instead of portals + Floating UI. Positioning options Mantine has (`position`, `offset`, `arrow*`,
+3. **No portals.** Popups use the top layer through the kit (`Popover`, `Dialog`, `Menu`,
+   `Positioning`…) instead of portals + Floating UI; fixed-position elements Mantine portals
+   (`Affix`) render where they're written, which `position: fixed` places the same way. Positioning options Mantine has (`position`, `offset`, `arrow*`,
    `middlewares` equivalents the kit supports) must be wired.
 4. **Mantine's own bugs** (props leaked as DOM attributes: `color`, `radius`, `justify`…) aren't copied.
 5. **Element changes the kit requires** (e.g. a kit part only takes a `<div>`), when no kit API
