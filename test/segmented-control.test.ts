@@ -179,6 +179,22 @@ it.layer(TestHost.layer(), { buildPerTest: true })("SegmentedControl floating in
       yield* play.expect(indicator).toHaveStyle({ transform: "translateY(4px) translateX(64px)", transitionDuration: false })
     }))
 
+  // In a browser, ResizeObserver's first callback reports an instant move
+  // within the first 20ms. That must not cancel the initialize timer.
+  it.effect("an instant move before the 20ms initialize still initializes", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(Picker, {})
+      yield* play.mounted(root, ObserveFloatingParent, undefined)
+      yield* play.mounted(
+        indicator,
+        PositionFloatingIndicator,
+        FloatingIndicatorReport.MeasuredTarget({ position: at(4, 4), animate: false })
+      )
+      yield* TestClock.adjust("30 millis")
+      yield* play.expect(indicator).toHaveAttribute("data-initialized", "true")
+      yield* play.expect(indicator).toHaveStyle({ transitionDuration: false })
+    }))
+
   it.effect("a resize moves it without animation for 30ms; new data starts it over", () =>
     Effect.gen(function*() {
       const play = yield* HtmlPlay.make(Picker, {})

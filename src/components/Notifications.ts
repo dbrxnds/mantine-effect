@@ -687,7 +687,15 @@ export const KeepNotificationsOnTop = Mount.makeStream(
           const document = node.ownerDocument
           const onToggle = (event: Event) => {
             const target = event.target as Element | null
-            if ((event as ToggleEvent).newState !== "open" || target === null || keptOnTop.has(target)) return
+            const toggle = event as ToggleEvent
+            // Only a popover that newly opens. Another element that keeps
+            // itself on top (the Effect UI DevTools overlay, say) raises
+            // itself by hiding and showing in one task, which the browser
+            // reports as one `open` → `open` toggle. Answering that would
+            // raise both of them forever, and the endless re-showing keeps
+            // the notifications' transitions from ever starting.
+            if (toggle.newState !== "open" || toggle.oldState === "open") return
+            if (target === null || keptOnTop.has(target)) return
             if (node.contains(target)) return
             queueMicrotask(() => {
               try {

@@ -130,9 +130,23 @@ export const PositionFloatingIndicator = Mount.makeStream(
         let target: HTMLElement | null = null
         let observers: Array<{ disconnect(): void }> = []
         const offer = (report: FloatingIndicatorReport) => Queue.offerUnsafe(queue, report)
+        let last: FloatingIndicatorPosition | undefined
         const measure = (animate: boolean) => {
           if (!target || !parent) return
-          offer(FloatingIndicatorReport.MeasuredTarget({ position: measureFloatingTarget(target, parent), animate }))
+          const position = measureFloatingTarget(target, parent)
+          // A ResizeObserver calls back once when it starts observing, right
+          // after the move to a new target was measured. In Mantine that
+          // callback's 0ms comes after the transition has started, and
+          // changing the duration doesn't stop a running transition. Here
+          // both reports would land in one render and the move would jump,
+          // so an instant measurement that doesn't move the indicator is
+          // skipped.
+          if (
+            !animate && last !== undefined && last.top === position.top && last.left === position.left &&
+            last.width === position.width && last.height === position.height
+          ) return
+          last = position
+          offer(FloatingIndicatorReport.MeasuredTarget({ position, animate }))
         }
         const watch = (selector: string) => {
           for (const observer of observers) observer.disconnect()
@@ -215,7 +229,10 @@ export const FloatingIndicatorStateModel = Schema.Struct({
   position: Schema.NullOr(Position),
   /** A move without animation is in progress (its 30ms `transition-duration: 0ms`). */
   instant: Schema.Boolean,
-  run: Schema.Number,
+  /** Counts starts of the 20ms initialize timer, so a stale one is ignored. */
+  initRun: Schema.Number,
+  /** Counts instant moves, so only the latest one's 30ms timer gives the transition back. */
+  moveRun: Schema.Number,
   target: Schema.NullOr(Schema.String),
   generation: Schema.Number,
   reducedMotion: Schema.Boolean
@@ -303,7 +320,8 @@ export const FloatingIndicatorState = Html.component({
     hidden: props.displayAfterTransitionEnd ?? false,
     position: null,
     instant: false,
-    run: 0,
+    initRun: 0,
+    moveRun: 0,
     target: props.target,
     generation: props.generation ?? 0,
     reducedMotion: false
@@ -313,14 +331,14 @@ export const FloatingIndicatorState = Html.component({
       MountedParent: () =>
         $.model.ready
           ? $.model
-          : $.evolve({ ready: true }).run(WaitBeforeInitialize.make({ run: $.model.run })),
-      CompletedInitialize: ({ run }) => run === $.model.run ? $.evolve({ initialized: true }) : $.model,
+          : $.evolve({ ready: true }).run(WaitBeforeInitialize.make({ run: $.model.initRun })),
+      CompletedInitialize: ({ run }) => run === $.model.initRun ? $.evolve({ initialized: true }) : $.model,
       MeasuredTarget: ({ position, animate }) => {
         if (animate) return $.evolve({ position })
-        const run = $.model.run + 1
-        return $.evolve({ position, instant: true, run }).run(WaitAfterInstantMove.make({ run }))
+        const moveRun = $.model.moveRun + 1
+        return $.evolve({ position, instant: true, moveRun }).run(WaitAfterInstantMove.make({ run: moveRun }))
       },
-      CompletedInstantMove: ({ run }) => run === $.model.run ? $.evolve({ instant: false }) : $.model,
+      CompletedInstantMove: ({ run }) => run === $.model.moveRun ? $.evolve({ instant: false }) : $.model,
       EndedParentTransition: () => $.evolve({ hidden: false }),
       EndedIndicatorTransition: () => $.emit(FloatingIndicatorStateEvents.EndedTransition()),
       ChangedTarget: ({ target }) =>
@@ -332,16 +350,18 @@ export const FloatingIndicatorState = Html.component({
       // Mantine remounts the indicator (a new `key`): it starts over.
       ChangedGeneration: ({ generation }) => {
         if (generation === $.model.generation) return $.model
-        const run = $.model.run + 1
-        if (!$.model.ready) return $.evolve({ generation, run })
+        const initRun = $.model.initRun + 1
+        const moveRun = $.model.moveRun + 1
+        if (!$.model.ready) return $.evolve({ generation, initRun, moveRun })
         return $.evolve({
           generation,
           initialized: false,
           hidden: $.props.displayAfterTransitionEnd ?? false,
           position: null,
           instant: false,
-          run
-        }).run(Command.interrupt(WaitAfterInstantMove)).run(WaitBeforeInitialize.make({ run }))
+          initRun,
+          moveRun
+        }).run(Command.interrupt(WaitAfterInstantMove)).run(WaitBeforeInitialize.make({ run: initRun }))
       },
       ChangedReducedMotion: ({ reduce }) => $.evolve({ reducedMotion: reduce })
     }),
