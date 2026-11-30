@@ -56,8 +56,9 @@ export const docsPages = (contentDir: string) => ({
 
 /**
  * A static host has no SPA fallback, so after the build every page gets a copy
- * of index.html at its path (`core/badge/index.html`) and a direct link loads with
- * a 200. `404.html` catches the rest; the app shows its not-found page there.
+ * of index.html at its path. `core/badge.html` is served at `/core/badge` with a
+ * 200 by GitHub Pages and Cloudflare Pages alike, with no redirect to a trailing
+ * slash. `404.html` catches the rest; the app shows its not-found page there.
  */
 export const staticRoutes = (contentDir: string, outDir: string) => ({
   name: "docs-static-routes",
@@ -66,8 +67,8 @@ export const staticRoutes = (contentDir: string, outDir: string) => ({
     const index = path.join(outDir, "index.html")
     if (!fs.existsSync(index)) return
     for (const page of readPages(contentDir)) {
-      fs.mkdirSync(path.join(outDir, page.path), { recursive: true })
-      fs.copyFileSync(index, path.join(outDir, page.path, "index.html"))
+      fs.mkdirSync(path.dirname(path.join(outDir, page.path)), { recursive: true })
+      fs.copyFileSync(index, path.join(outDir, `${page.path}.html`))
     }
     fs.copyFileSync(index, path.join(outDir, "404.html"))
   }
