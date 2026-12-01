@@ -123,7 +123,7 @@ lists its instances.
 
 ## Verification
 
-`pnpm test` runs 3,767 tests in 88 files:
+`pnpm test` runs 3,769 tests in 89 files:
 
 - **Parity.** `test/parity.ts` renders each port with Effect UI's server renderer and the same
   component with real `@mantine/core` 9.8.3 in React, then compares the DOM trees. It compares

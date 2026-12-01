@@ -172,6 +172,8 @@ export interface MenuOptions<Msg> extends StylesApiProps<MenuSelector>, ThemePro
   readonly disabled?: boolean | undefined
   readonly variant?: string | undefined
   readonly floatingStrategy?: "absolute" | "fixed" | undefined
+  /** `true` by default: the dropdown hides while the target is scrolled or clipped out of view. */
+  readonly hideDetached?: boolean | undefined
   readonly transitionProps?: TransitionOverride<NoInfer<Msg>> | undefined
   readonly keepMounted?: boolean | undefined
   readonly keepMountedMode?: "activity" | "display-none" | undefined
@@ -412,6 +414,7 @@ const menuRoot = <Msg>(
               }) as DropdownConfig["getStyles"],
               width: props.width,
               floatingStrategy: props.floatingStrategy,
+              hideDetached: props.hideDetached !== false,
               withArrow: parent === undefined ? props.withArrow : false,
               arrowSize,
               arrowOffset: props.arrowOffset ?? 5,
@@ -466,7 +469,10 @@ const dropdownMarkup = <Msg>(menu: MenuContext<Msg>, options: DropdownOptions, e
     align: kit.align,
     popup: kit.popup,
     arrow: kit.arrow,
-    wrap: (popup) => kit.positioner(h.div.attr("style", popoverReset)).children(popup)
+    wrap: (popup) =>
+      kit.positioner(
+        h.div.attr("style", popoverReset).attr("data-mantine-hide-detached", menu.dropdown.hideDetached === false ? undefined : "true")
+      ).children(popup)
   }, { ...options, attrs: { tabindex: "-1", "data-menu-dropdown": "true", ...extra } })
 }
 

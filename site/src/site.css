@@ -34,6 +34,11 @@ body {
   background: var(--mantine-color-body);
 }
 
+/* The page scrolls in #docs-scroll, never the window (see PinWindowScroll in App.ts). */
+html {
+  overflow: hidden;
+}
+
 /* Shell */
 
 .docs-logo {
@@ -84,6 +89,14 @@ body {
   min-width: 0;
 }
 
+/* The page scrolls here, below the header, not in the window: a target that
+   scrolls under the header is clipped, so its popup hides (hideDetached). */
+.docs-scroll {
+  height: calc(100dvh - var(--app-shell-header-offset, 60px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* Page */
 
 .docs-page,
@@ -119,7 +132,7 @@ body {
 
 .docs-tabs-list {
   position: sticky;
-  top: var(--app-shell-header-offset, 60px);
+  top: 0;
   z-index: 5;
   background: var(--mantine-color-body);
 }
@@ -133,8 +146,8 @@ body {
 
 .docs-toc {
   position: sticky;
-  top: calc(var(--app-shell-header-offset, 60px) + 64px);
-  max-height: calc(100vh - 160px);
+  top: 64px;
+  max-height: calc(100dvh - var(--app-shell-header-offset, 60px) - 96px);
   overflow: auto;
 }
 
@@ -153,7 +166,7 @@ body {
 
 .docs-heading {
   position: relative;
-  scroll-margin-top: calc(var(--app-shell-header-offset, 60px) + 64px);
+  scroll-margin-top: 64px;
 }
 
 .docs-content .docs-heading[data-order="2"] {

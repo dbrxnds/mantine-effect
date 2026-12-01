@@ -250,7 +250,7 @@ export const makeDocPage = (page: LoadedPage) => {
             radius: "sm",
             minDepthToOffset: 2,
             depthOffset: 16,
-            scrollSpyOptions: { selector: "#docs-content :is(h2, h3).docs-heading" },
+            scrollSpyOptions: { selector: "#docs-content :is(h2, h3).docs-heading", scrollHost: "#docs-scroll", offset: 80 },
             getControlProps: ({ data }) => ({
               children: data.value,
               component: h.a.attr("href", `#${data.id}`),

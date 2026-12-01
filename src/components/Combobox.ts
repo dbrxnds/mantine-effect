@@ -429,6 +429,8 @@ export interface ComboboxDropdownProps<Msg = never> {
   readonly shadow?: MantineShadow | undefined
   readonly dropdownPadding?: number | string | undefined
   readonly floatingStrategy?: "absolute" | "fixed" | undefined
+  /** `true` by default: the dropdown hides while the target is scrolled or clipped out of view. */
+  readonly hideDetached?: boolean | undefined
   /** Floating UI's `flip`, `shift`, `size` as the kit's collision avoidance. */
   readonly middlewares?: FloatingMiddlewares | undefined
   readonly withArrow?: boolean | undefined
@@ -756,6 +758,7 @@ export const Combobox = <Msg>(h: Html.H<Msg>, options: ComboboxOptions<Msg>) => 
         getStyles: getPopoverStyles as GetStyles<any>,
         width: props.width,
         floatingStrategy: props.floatingStrategy,
+        hideDetached: props.hideDetached !== false,
         withArrow: props.withArrow,
         arrowSize,
         arrowOffset: props.arrowOffset ?? 5,
@@ -933,7 +936,10 @@ export const ComboboxDropdown = <Msg>(combobox: ComboboxContext<Msg>, options: C
     align: kit.align,
     popup: kit.popup,
     arrow: kit.arrow,
-    wrap: (popup) => kit.positioner(h.div.attr("style", popoverReset)).children(popup as any)
+    wrap: (popup) =>
+      kit.positioner(
+        h.div.attr("style", popoverReset).attr("data-mantine-hide-detached", config.hideDetached === false ? undefined : "true")
+      ).children(popup as any)
   }, {
     ...box,
     attrs,

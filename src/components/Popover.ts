@@ -378,6 +378,13 @@ export interface DropdownConfig {
   readonly variant?: string | undefined
   readonly width?: PopoverWidth | undefined
   readonly floatingStrategy?: "absolute" | "fixed" | undefined
+  /**
+   * Mantine's `hideDetached` (`true` by default): the dropdown hides while its
+   * target is scrolled or clipped out of view. The positioner carries
+   * `data-mantine-hide-detached`, which `port.css` pairs with the kit's
+   * `data-anchor-hidden`.
+   */
+  readonly hideDetached?: boolean | undefined
   readonly withArrow?: boolean | undefined
   readonly arrowSize: number
   readonly arrowOffset: number

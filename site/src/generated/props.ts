@@ -6354,6 +6354,12 @@ export const propsTables: Readonly<Record<string, PropsTable>> = {
         "required": false
       },
       {
+        "name": "hideDetached",
+        "type": "boolean",
+        "required": false,
+        "description": "`true` by default: the dropdown hides while the target is scrolled or clipped out of view."
+      },
+      {
         "name": "transitionProps",
         "type": "TransitionOverride<NoInfer<Msg>>",
         "required": false

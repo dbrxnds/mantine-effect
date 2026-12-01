@@ -2,9 +2,9 @@
  * The docs app: the shell (header, sidebar, color scheme) around the page the
  * route names. Built with the port itself, as mantine.dev is with Mantine.
  */
-import { Command, Component, Head, Router, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Mount, Router, UiSchema } from "@effect/ui"
 import { Html, HtmlHead, type Markdown } from "@effect/ui/html"
-import { Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import {
   ActionIcon,
   Anchor,
@@ -123,6 +123,40 @@ const navGroups = (filter: string) => {
 
 const Navigation = Router.navigable(DocsRoute)
 
+/**
+ * The page scrolls in `#docs-scroll`, below the header, not in the window: a
+ * popup whose target scrolls under the header is then clipped, and hides as
+ * Mantine's `hideDetached` hides it. The Router scrolls the window, so a new
+ * page starts at the top here. A `#hash` it scrolls into view itself.
+ */
+/**
+ * Keeps the window itself at 0. Popups sit in the top layer at page
+ * coordinates, so one whose target is far down `#docs-scroll` makes the page
+ * taller than the viewport, and `scrollIntoView` (a table of contents link, a
+ * `#hash`) would scroll the window under the header too. `site.css` stops the
+ * wheel and keys; this undoes programmatic scrolls.
+ */
+const PinWindowScroll = Mount.makeStream("PinWindowScroll", {}, (node: HTMLElement) =>
+  Stream.callback<never>(() =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const view = node.ownerDocument.defaultView
+        if (view === null) return () => {}
+        const reset = () => {
+          if (view.scrollX !== 0 || view.scrollY !== 0) view.scrollTo(0, 0)
+        }
+        view.addEventListener("scroll", reset)
+        return () => view.removeEventListener("scroll", reset)
+      }),
+      (remove) => Effect.sync(remove)
+    )
+  ))
+
+const ScrollContentToTop = Command.make("ScrollContentToTop", { mode: "switch" }, () =>
+  Effect.sync(() => {
+    if (window.location.hash === "") document.getElementById("docs-scroll")?.scrollTo(0, 0)
+  }))
+
 const ShellMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: DocsRoute },
   ToggledNavbar: {},
@@ -141,7 +175,12 @@ const Shell = Html.component({
   init: ($) => ({ route: $.props.route, navbarOpened: false, filter: "" }),
   update: ($, message) =>
     ShellMessage.match(message, {
-      ChangedRoute: ({ route }) => $.evolve({ route, navbarOpened: false }),
+      ChangedRoute: ({ route }) => {
+        const step = $.evolve({ route, navbarOpened: false })
+        return pagePath(route) === pagePath($.model.route) && route._tag === $.model.route._tag
+          ? step
+          : step.run(ScrollContentToTop.make().pipe(Command.asNoop))
+      },
       ToggledNavbar: () => $.evolve({ navbarOpened: (opened) => !opened }),
       ChangedFilter: ({ filter }) => $.evolve({ filter }),
       ClickedColorScheme: () => $.send(MantineProvider, MantineProviderMessage.RequestedColorSchemeToggle()),
@@ -226,6 +265,7 @@ const Shell = Html.component({
           )
         ),
         AppShellMain(h, { appShell, className: "docs-main" }).children(
+          h.div.class("docs-scroll").attr("id", "docs-scroll").onMount(PinWindowScroll()).children(
           model.route._tag === "Home"
             ? HomePage(h)
             : entry === undefined
@@ -237,6 +277,7 @@ const Shell = Html.component({
                   ? Center(h, { mih: 300 }).children(Text(h, { c: "red" }).children("Couldn't load this page."))
                   : Center(h, { mih: 300 }).children(Loader(h, {}))
             })
+          )
         )
       ]
     })
