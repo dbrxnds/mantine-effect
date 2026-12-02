@@ -22,8 +22,8 @@
  *       )
  *   })
  *
- * A press anywhere on the box focuses the field (cancelling the
- * `mousedown`), as Mantine's. Inside a `Combobox`, pass the `combobox`: the
+ * A press or a click anywhere on the box but a pill's remove button
+ * focuses the field (cancelling the `mousedown`), as Mantine's. Inside a `Combobox`, pass the `combobox`: the
  * box becomes its `ComboboxDropdownTarget` (the kit's input group, which
  * does the focusing) and the field its `ComboboxEventsTarget`.
  *
@@ -88,7 +88,9 @@ export interface PillsInputOptions<Msg>
 
 /**
  * Mantine's `PillsInput.onMouseDown`/`onClick`: a press on the box, outside
- * the field, focuses the field and keeps the press from taking focus.
+ * the field, focuses the field and keeps the press from taking focus; a
+ * click (a label's included) focuses it too. A pill's remove button stops
+ * both in Mantine, so a press on a button in the box is left alone.
  */
 export const FocusPillsInputField = Mount.makeStream(
   "FocusPillsInputField",
@@ -97,16 +99,28 @@ export const FocusPillsInputField = Mount.makeStream(
     Stream.callback<never>(() =>
       Effect.acquireRelease(
         Effect.sync(() => {
+          const onRemove = (event: Event) => {
+            const button = (event.target as Element | null)?.closest?.("button")
+            return button !== null && button !== undefined && node.contains(button)
+          }
           const onMouseDown = (event: MouseEvent) => {
             const field = node.querySelector<HTMLInputElement>("input")
-            if (field === null || event.target === field || node.closest("fieldset")?.disabled) return
+            if (field === null || event.target === field || onRemove(event)) return
             event.preventDefault()
             field.focus()
           }
-          node.addEventListener("mousedown", onMouseDown)
-          return onMouseDown
+          const onClick = (event: MouseEvent) => {
+            const field = node.querySelector<HTMLInputElement>("input")
+            if (field === null || onRemove(event) || node.closest("fieldset")?.disabled) return
+            event.preventDefault()
+            field.focus()
+          }
+          const controller = new AbortController()
+          node.addEventListener("mousedown", onMouseDown, { signal: controller.signal })
+          node.addEventListener("click", onClick, { signal: controller.signal })
+          return controller
         }),
-        (onMouseDown) => Effect.sync(() => node.removeEventListener("mousedown", onMouseDown))
+        (controller) => Effect.sync(() => controller.abort())
       )
     )
 )
@@ -238,7 +252,9 @@ export const PillsInputRequestsEvents = UiSchema.TaggedEnum({
   /** Text was submitted as a tag (`onOptionSubmit`). */
   Submitted: { value: Schema.String },
   /** Space on a closed, non-searchable field asks to open the dropdown. */
-  RequestedOpen: {}
+  RequestedOpen: {},
+  /** The blur asks to close the dropdown, after what it adds (TagsInput's `onBlur`). */
+  RequestedClose: {}
 })
 export type PillsInputRequestsEvents = typeof PillsInputRequestsEvents.Type
 
@@ -247,7 +263,8 @@ const Requests = Schema.Array(PillsInputRequestsEvents)
 export const PillsInputRequestsMessage = UiSchema.TaggedEnum({
   PressedFieldKey: { requests: Requests },
   PastedField: { requests: Requests },
-  BlurredField: { requests: Requests }
+  BlurredField: { requests: Requests },
+  PressedRemove: { requests: Requests }
 })
 export type PillsInputRequestsMessage = typeof PillsInputRequestsMessage.Type
 
@@ -266,7 +283,8 @@ const relay = (requests: ReadonlyArray<PillsInputRequestsEvents> | undefined) =>
  * `field` part takes what each key, paste and blur asks for (worked out by
  * the caller's view, which knows the values) and emits those requests one
  * by one, so the caller maps each to its own message. A handled key or
- * paste is cancelled.
+ * paste is cancelled. Its `remove` part does the same for a pill's remove
+ * button (Mantine's pill `onRemove` calls `onChange`, then `onRemove`).
  */
 export const PillsInputRequests = Html.component({
   name: "PillsInputRequests",
@@ -306,6 +324,9 @@ export const PillsInputRequests = Html.component({
         })
       }
       return out
-    })
+    }),
+    /** A pill's remove button (`Pill`'s `removePart`): a press emits `requests`. */
+    remove: p.part("button", (b, requests: ReadonlyArray<PillsInputRequestsEvents>) =>
+      b.on("click", () => PillsInputRequestsMessage.PressedRemove({ requests })))
   })
 })

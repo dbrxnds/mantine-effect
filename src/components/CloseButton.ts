@@ -10,9 +10,13 @@
  *
  * Polymorphic as Button: `component` (tag or builder) and `renderRoot`.
  *
- * Declared divergences: Mantine's bug (rule 6): Mantine passes unknown props
- * through to the DOM, so a `color` given to CloseButton (Notification does)
- * leaks as a `color` attribute; not copied.
+ * Declared divergences:
+ * - Mantine's bug (rule 6): Mantine passes unknown props through to the
+ *   DOM, so a `color` given to CloseButton (Notification does) leaks as a
+ *   `color` attribute; not copied.
+ * - `data-disabled`: Mantine only styles the button and still calls
+ *   `onClick` (its docs pair it with `event.preventDefault()`); the port
+ *   bakes that pattern in: the click is cancelled and `onPress` isn't sent.
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

@@ -27,6 +27,9 @@
  *
  * Declared divergences:
  * - Identity is explicit (rule 5): without `key`, no loader animation.
+ * - `data-disabled`: Mantine only styles the button and still calls
+ *   `onClick` (its docs pair it with `event.preventDefault()`); the port
+ *   bakes that pattern in: the click is cancelled and `onPress` isn't sent.
  * - Mantine's bug (rule 6): Mantine leaks `justify` onto the DOM as an
  *   attribute; the port only writes `--button-justify`.
  */
@@ -155,6 +158,8 @@ export const loaderTransition = <Msg>(
     readonly loading: boolean | undefined
     readonly transition: MantineTransitionStyles | string
     readonly loader: (style: Html.Style) => View.Input<Msg>
+    /** `theme.respectReducedMotion`: no animation while the user prefers reduced motion, as Mantine's Transition. */
+    readonly respectReducedMotion?: boolean | undefined
   }
 ): View.Input<Msg> => {
   if (typeof options.loading !== "boolean") return undefined
@@ -168,7 +173,12 @@ export const loaderTransition = <Msg>(
   // Transition's inferred requirements are `unknown` (reported); it needs none.
   return Transition(h, {
     key: options.key,
-    props: { mounted: options.loading, transition: options.transition, duration: 150 },
+    props: {
+      mounted: options.loading,
+      transition: options.transition,
+      duration: 150,
+      ...(options.respectReducedMotion ? { respectReducedMotion: true } : {})
+    },
     view: (transition) => transition.shouldRender ? options.loader(transition.styles) as any : h.text("")
   }) as unknown as View.Child<Msg, never>
 }
@@ -213,6 +223,7 @@ export const Button = <Msg>(h: Html.H<Msg>, options: ButtonOptions<Msg> = {}) =>
         key: props.key,
         loading,
         transition: buttonLoaderTransition,
+        respectReducedMotion: theme.respectReducedMotion,
         loader: (style) =>
           styled(h.span, getStyles, "loader", { style }).attr("aria-hidden", "true").children(
             Loader(h, { color: "var(--button-color)", size: "calc(var(--button-height) / 1.8)", theme, ...props.loaderProps })

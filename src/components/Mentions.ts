@@ -997,6 +997,10 @@ export const TrackMentionsField = Mount.makeStream(
         syncScroll()
         measure()
       }
+      // Mantine's `onClick`: a press syncs the selection and the query, even
+      // when the caret didn't move (no `selectionchange`), as after a blur.
+      const onClick = () =>
+        send(MentionsStateMessage.ChangedFieldSelection({ start: node.selectionStart ?? 0, end: node.selectionEnd ?? 0 }))
       // Mantine's `onMouseDown` on the input's box: a press on the box itself focuses the field.
       const box = node.closest("[data-no-overflow]") as HTMLElement | null
       const onBoxMouseDown = (event: MouseEvent) => {
@@ -1013,6 +1017,7 @@ export const TrackMentionsField = Mount.makeStream(
           node.addEventListener("cut", onCut as EventListener, { signal })
           node.addEventListener("paste", onPaste as EventListener, { signal })
           node.addEventListener("scroll", onScroll, { signal })
+          node.addEventListener("click", onClick, { signal })
           box?.addEventListener("mousedown", onBoxMouseDown, { signal })
         }).pipe(Effect.tap(() => Effect.forkScoped(Stream.runForEach(changes, (next) => Effect.sync(() => onChange(next)))))),
         () => Effect.sync(() => controller.abort())

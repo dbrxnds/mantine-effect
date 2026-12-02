@@ -151,7 +151,10 @@ export const SegmentedControl = <Msg>(h: Html.H<Msg>, options: SegmentedControlO
   return FloatingIndicator(h, {
     ...(props.key === undefined ? {} : { key: props.key }),
     theme,
-    target: value === undefined ? null : `label[for="${quote(`${uuid}-${value}`)}"]`,
+    // Mantine's indicator has no target (and renders nothing) when the value is no segment's.
+    target: value === undefined || !items.some((item) => item.value === value)
+      ? null
+      : `label[for="${quote(`${uuid}-${value}`)}"]`,
     element: "span",
     transitionDuration: "var(--sc-transition-duration)",
     className: indicatorStyles.className,

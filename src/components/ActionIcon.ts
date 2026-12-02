@@ -18,6 +18,9 @@
  *
  * Declared divergences:
  * - Identity is explicit (rule 5): without `key`, no loader animation.
+ * - `data-disabled`: Mantine only styles the button and still calls
+ *   `onClick` (its docs pair it with `event.preventDefault()`); the port
+ *   bakes that pattern in: the click is cancelled and `onPress` isn't sent.
  * - Mantine's bug (rule 6): a group section's `color` leaks onto the DOM as
  *   an attribute; not copied.
  */
@@ -148,6 +151,7 @@ export const ActionIcon = <Msg>(h: Html.H<Msg>, options: ActionIconOptions<Msg> 
         key: props.key,
         loading,
         transition: "slide-down",
+        respectReducedMotion: theme.respectReducedMotion,
         loader: (style) =>
           styled(h.span, getStyles, "loader", { style }).attr("aria-hidden", "true").children(
             Loader(h, { color: "var(--ai-color)", size: "calc(var(--ai-size) * 0.55)", theme, ...props.loaderProps })

@@ -158,12 +158,15 @@ export const Autocomplete = <Msg>(h: Html.H<Msg>, options: AutocompleteOptions<M
     autoSelectOnBlur: props.autoSelectOnBlur,
     openOnInputClick: canInteract,
     closeOnOptionSubmit: true,
+    resetOnClose: true,
+    deferReset: true,
+    resetOnSearch: true,
+    closeOnBlur: true,
+    openOnFocus: props.openOnFocus !== false && canInteract,
     id: inputId,
     view: (combobox) => {
-      const opensOnFocus = props.openOnFocus !== false && canInteract && !props.dropdownOpened
       const target = ComboboxTarget(combobox, h.input, { autoComplete: props.autoComplete })
-      const focused = opensOnFocus && props.onDropdownOpen !== undefined ? target.on("focus", props.onDropdownOpen) : target
-      const withFocus = props.onFocus === undefined ? focused : focused.on("focus", props.onFocus)
+      const withFocus = props.onFocus === undefined ? target : target.on("focus", props.onFocus)
       const field = props.onBlur === undefined ? withFocus : withFocus.on("blur", props.onBlur)
       const clearButton = combobox.kit.clear({
         element: ComboboxClearButton(h, { theme, inputSize: props.size, ...props.clearButtonProps }),

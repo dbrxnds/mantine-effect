@@ -28,6 +28,7 @@ import {
 import type { NormalNode } from "./parity.ts"
 import { m, normalizeEffect, normalizeMantine, renderEffect, renderMantine } from "./parity.ts"
 import { expectOverlayParity, KIT_VARS } from "./overlayParity.ts"
+import { TrackDropdownFocus } from "../src/components/Popover.ts"
 
 // ---------------------------------------------------------------------------
 // Local helpers (shared overlay helpers live in each overlay test file)
@@ -372,6 +373,14 @@ describe("Menu behaviour", () => {
       const s = yield* HtmlScene.make(Editor, {})
       s.childEmit(KitMenu, MenuEvents.RequestedOpen({ reason: "trigger-press", triggerId: null }))
         .expect(Locator.testId("target")).toHaveAttributes({ "aria-expanded": "true", "data-expanded": "true" })
+        .expectMount(TrackDropdownFocus({
+          dropdownSelector: "[data-menu-dropdown]",
+          closeOnEscape: true,
+          autofocus: false,
+          unfocusableSelector: "[data-menu-item]",
+          returnSelector: "[data-menu-trigger]",
+          returnFocus: true
+        }))
         .childEmit(KitMenu, MenuEvents.Picked({ value: "messages" }))
         .childEmit(KitMenu, MenuEvents.Picked({ value: "settings" }))
         .childEmit(KitMenu, MenuEvents.Picked({ value: "wrap", checked: true }))
@@ -389,6 +398,14 @@ describe("Menu behaviour", () => {
         .expect(Locator.text("log: ")).toExist()
         .childEmit(KitMenu, MenuEvents.RequestedOpen({ reason: "trigger-hover", triggerId: null }))
         .expect(Locator.text("log: RequestedOpenMenu")).toExist()
+        .expectMount(TrackDropdownFocus({
+          dropdownSelector: "[data-menu-dropdown]",
+          closeOnEscape: true,
+          autofocus: false,
+          unfocusableSelector: "[data-menu-item]",
+          returnSelector: "[data-menu-trigger]",
+          returnFocus: true
+        }))
     }))
 
   it.layer(Layer.merge(TestHost.layer(), TestAnimationFrames.layer), { buildPerTest: true })("as a Play", (it) => {

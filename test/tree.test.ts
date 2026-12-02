@@ -274,7 +274,7 @@ describe("TreeController", () => {
       s.send(TreeControllerMessage.PressedNodeKey({ value: "src", key: "ArrowDown", shift: true }))
         .emitted(TreeControllerEvents.RequestedState({ state: { ...tree, selectedState: ["src", "src/components", "src/components/Tree.ts", "src/index.ts", "package.json"] } }))
         .resolve(HtmlCommand.Focus, { found: true })
-      assert.strictEqual((s.model as any).focusRing, "package.json")
+      assert.deepStrictEqual((s.model as any).focusRing, ["package.json"])
     }))
 
   it.effect("a press outside clears the selection, a press inside doesn't", () =>

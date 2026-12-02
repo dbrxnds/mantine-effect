@@ -197,6 +197,8 @@ describe("MultiSelect behaviour", () => {
         const play = yield* HtmlPlay.make(Form, {})
         yield* play.keydown(field, "ArrowDown")
         yield* play.keydown(field, "Enter")
+        // A pick drops the highlight (Mantine's `clearSearchOnChange`): the next ArrowDown is on React again.
+        yield* play.keydown(field, "ArrowDown")
         yield* play.keydown(field, "ArrowDown")
         yield* play.keydown(field, "Enter")
         yield* play.expect(Locator.text("value: React,Svelte")).toExist()

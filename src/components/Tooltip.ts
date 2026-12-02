@@ -245,6 +245,10 @@ export const Tooltip = <Msg, B = never>(h: Html.H<Msg>, options: TooltipOptions<
       closeDelay: props.closeDelay ?? 0,
       hoverableFloating: interactive,
       passThrough: !interactive,
+      // Floating UI's `useDismiss`, on while Mantine's tooltip is uncontrolled (the engine
+      // ignores both while `opened` forces it).
+      closeOnEscape: true,
+      closeOnClickOutside: true,
       transitionName: (transitionProps.transition as string | undefined) ?? "fade",
       duration,
       ...(transitionProps.exitDuration === undefined ? {} : { exitDuration: transitionProps.exitDuration }),
@@ -252,6 +256,7 @@ export const Tooltip = <Msg, B = never>(h: Html.H<Msg>, options: TooltipOptions<
       ...(transitionProps.enterDelay === undefined ? {} : { enterDelay: transitionProps.enterDelay }),
       ...(transitionProps.exitDelay === undefined ? {} : { exitDelay: transitionProps.exitDelay }),
       keepMounted: props.keepMounted === true,
+      respectReducedMotion: props.theme.respectReducedMotion === true,
       groupPhaseDuration: 10,
       side,
       align,
@@ -307,7 +312,10 @@ export const Tooltip = <Msg, B = never>(h: Html.H<Msg>, options: TooltipOptions<
             hover.opened ? cx(child.elementAttrs?.["aria-describedby"], hover.floatingId) : child.elementAttrs?.["aria-describedby"]
           )
         )
-      return h.div.style({ display: "contents" }).children(tooltip, target as any) as any
+      const wrapper = h.div.style({ display: "contents" })
+      // A target elsewhere gets Floating UI's hover listeners, as Mantine's does (not its
+      // focus ones nor ARIA, which Mantine's `getReferenceProps` only gives a child).
+      return (props.target === undefined ? wrapper : hover.externalTarget(wrapper)).children(tooltip, target as any) as any
     }
   }) as unknown as View.Child<Msg>
 }

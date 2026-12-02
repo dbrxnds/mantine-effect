@@ -392,15 +392,17 @@ it.layer(TestHost.layer(), { buildPerTest: true })("ScrollArea behaviour", (it) 
   it.effect("hover: scrollbars of overflowing axes show while hovered, and hide after the delay", () =>
     Effect.gen(function*() {
       const play = yield* HtmlPlay.make(harness({ type: "hover" }), {})
-      yield* measure(play)
       yield* play.expect(vertical).toBeAbsent()
+      yield* measure(play)
+      // Drawn while the axis overflows, hidden until the pointer is over the root.
+      yield* play.expect(vertical).toHaveAttribute("data-state", "hidden")
       yield* play.fire(root, "pointerenter", {})
       yield* play.expect(vertical).toHaveAttribute("data-state", "visible")
       yield* play.expect(horizontal).toBeAbsent()
       yield* play.fire(root, "pointerleave", {})
       yield* play.expect(vertical).toHaveAttribute("data-state", "visible")
       yield* TestClock.adjust("200 millis")
-      yield* play.expect(vertical).toBeAbsent()
+      yield* play.expect(vertical).toHaveAttribute("data-state", "hidden")
     }))
 
   it.effect("auto: data-state follows overflow", () =>

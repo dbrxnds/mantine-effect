@@ -30,7 +30,11 @@
  * the whole new list (`checkbox` resolves it with `checkedStrategy`:
  * `child` leaves, `parent` topmost fully checked nodes, `all`). A chevron,
  * ArrowRight/ArrowLeft on the highlighted option and, with `expandOnClick`,
- * a press on a parent ask for the new expanded nodes.
+ * a press (or Enter) on a parent ask for the new expanded nodes; ArrowLeft
+ * on a leaf or a collapsed child moves the highlight to its parent. A pill's
+ * remove button, like Backspace, asks for the value without it, then sends
+ * `onRemove`. The clear button sends `onClear`, then the empty value and
+ * search, and focuses the target.
  *
  * Declared divergences:
  * - State ownership: `value`, `expandedValues`, `dropdownOpened` and
@@ -38,19 +42,13 @@
  *   is `expandedValues` from `getTreeExpandedState(data, "*")`). Mantine
  *   expands the selected nodes' ancestors itself as a searchable select
  *   opens; here the caller does, on its open message, with
- *   `expandedForValue(data, value, expanded)`. A pill's
- *   remove button sends one message: `onChange` with the value left out (or
- *   `onRemove(value)` without `onChange`); Backspace, whose requests go
- *   through `PillsInputRequests`, sends both. `renderPill` gets that message
- *   in place of Mantine's `onRemove` function, and `renderNode` gets the
- *   expand request as `expand` (a message) in place of a handler.
+ *   `expandedForValue(data, value, expanded)`. `renderPill` gets the remove
+ *   message in place of Mantine's `onRemove` function, and `renderNode` gets
+ *   the expand request as `expand` (a message) in place of a handler.
  * - Composition and popups: see `Combobox.ts` (the kit's combobox on the
  *   input, its input group on the pills box; top-layer dropdown; a
  *   `display: contents` wrapper around the target, the dropdown and the
- *   hidden input). The kit owns the highlight, so it doesn't move to the
- *   parent on ArrowLeft, and a parent that only expands on press
- *   (`expandOnClick` in `single` and `multiple` modes) is an item the kit
- *   can highlight but not pick.
+ *   hidden input).
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -351,6 +349,11 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
     props.onExpandedChange?.(expandedList({ ...expandedState, [value]: !expandedState[value] }))
 
   const internalChecked = isCheckbox ? (props.checkStrictly ? values : expandToLeafChecked(values, data)) : []
+  // The kit's selected items, for its `aria-selected`: in checkbox mode every
+  // checked node (Mantine's `active`), not only the strategy's value.
+  const kitValues = isCheckbox
+    ? Object.keys(lookup).filter((v) => props.checkStrictly ? internalChecked.includes(v) : isNodeCheckedIn(v, data, internalChecked))
+    : values
 
   const filteredData = !searchable || !search
     ? data
@@ -377,7 +380,8 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
     const node = findTreeNode(value, data)
     return node !== null && Array.isArray(node.children) && node.children.length > 0
   }
-  // A parent that only expands is an item the kit highlights but doesn't pick.
+  // A parent that only expands (`expandOnClick`, not checkbox mode): its
+  // submit is `onOptionSubmit` alone (the store's `submitOnly`), which toggles it.
   const expandsOnly = (value: string) => props.expandOnClick === true && !isCheckbox && isParent(value)
 
   // Mantine's handleOptionSubmit, the value part.
@@ -423,10 +427,10 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
   const items = flatNodes.map((flat) => ({
     value: flat.node.value,
     label: labelText(flat.node, flat.node.value),
-    ...(flat.node.nodeProps?.disabled === true || expandsOnly(flat.node.value) ? { disabled: true } : {})
+    ...(flat.node.nodeProps?.disabled === true ? { disabled: true } : {})
   }))
 
-  // ArrowRight/ArrowLeft on the highlighted option, Enter on a parent that only expands.
+  // ArrowRight/ArrowLeft on the highlighted option (ArrowLeft to the parent is the store's `moveOnKey`).
   const navigationKey = (combobox: ComboboxContext<Msg>, key: string): Msg | undefined => {
     if (!props.dropdownOpened) return undefined
     const current = flatNodes.find((flat) => flat.node.value === combobox.kit.highlighted)
@@ -434,7 +438,6 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
     const rtl = props.dir === "rtl"
     if (key === (rtl ? "ArrowLeft" : "ArrowRight") && current.hasChildren && !current.expanded) return toggleExpand(current.node.value)
     if (key === (rtl ? "ArrowRight" : "ArrowLeft") && current.hasChildren && current.expanded) return toggleExpand(current.node.value)
-    if (key === "Enter" && expandsOnly(current.node.value)) return toggleExpand(current.node.value)
     return undefined
   }
 
@@ -503,8 +506,7 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
         "aria-checked": isCheckbox ? (indeterminate && !checked ? "mixed" : String(checked)) : undefined
       }
     }) as any
-    const pressable = expandsOnly(node.value) && expand !== undefined ? element.on("click", expand) : element
-    return pressable.key(node.value).children(...lines, ...content)
+    return element.key(node.value).children(...lines, ...content)
   }
 
   const dropdown = (combobox: ComboboxContext<Msg>) =>
@@ -558,9 +560,26 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
     items,
     search,
     onSearchChange: (text: string) => searchable || text === "" ? props.onSearchChange?.(text) : undefined,
-    syncSearch: mode === "single" ? searchable === true : props.clearSearchOnChange !== false,
     openOnInputClick: canInteract,
     toggleOnInputClick: !searchable,
+    // Mantine's clear button: `onClear`, the value, the empty search, then `focusTarget()`.
+    clearFirst: true,
+    clearFocuses: true,
+    // Mantine's store handlers: `updateSelectedOptionIndex("active")` on
+    // open, a reset on close and with each search.
+    activeOnOpen: true,
+    resetOnClose: true,
+    resetOnSearch: true,
+    openOnFocus: searchable && props.openOnFocus !== false && canInteract,
+    // A parent that expands on press only expands (`handleOptionSubmit`).
+    submitOnly: flatNodes.filter((flat) => expandsOnly(flat.node.value)).map((flat) => flat.node.value),
+    // ArrowLeft (ArrowRight in rtl) on a leaf or a collapsed parent highlights its parent.
+    moveOnKey: {
+      key: props.dir === "rtl" ? "ArrowRight" : "ArrowLeft",
+      to: Object.fromEntries(
+        flatNodes.filter((flat) => flat.parent !== null && !(flat.hasChildren && flat.expanded)).map((flat) => [flat.node.value, flat.parent!])
+      )
+    },
     id: inputId
   }
 
@@ -578,6 +597,11 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
       ...comboboxBase,
       value: single,
       closeOnOptionSubmit: true,
+      onOptionSubmit: (val: string) => (expandsOnly(val) ? toggleExpand(val) : undefined),
+      targetKeys: searchable ? "input" : "button",
+      // Mantine's `onBlur`: a searchable one closes; both put the label back.
+      closeOnBlur: searchable ? true : "caller",
+      ...(searchable ? { blurSearch: singleLabel, valueSearch: singleLabel } : {}),
       // A pick: the value; the kit's label and close requests follow.
       onValueChange: (requested, reason) => {
         if (reason === "clear-press") return props.onChange?.(null)
@@ -587,9 +611,6 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
       view: (combobox) => {
         let field: any = ComboboxTarget(combobox, h.input, { autoComplete: props.autoComplete })
           .on("keydown", ({ key }: Html.KeyPayload) => navigationKey(combobox, key), { preventDefault: true })
-        if (searchable && props.openOnFocus !== false && canInteract && !props.dropdownOpened && props.onDropdownOpen !== undefined) {
-          field = field.on("focus", props.onDropdownOpen)
-        }
         if (props.onFocus !== undefined) field = field.on("focus", props.onFocus)
         if (props.onBlur !== undefined) field = field.on("blur", props.onBlur)
         const { root } = renderInputBase(h, field, {
@@ -624,13 +645,18 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
       Duplicated: () => undefined,
       ReachedMax: () => undefined,
       Submitted: () => undefined,
-      RequestedOpen: () => props.onDropdownOpen
+      RequestedOpen: () => props.onDropdownOpen,
+      RequestedClose: () => undefined
     },
     view: (requests) =>
       Combobox(h, {
         ...comboboxBase,
-        value: values,
+        value: kitValues,
         multiple: true,
+        closeOnBlur: true,
+        blurSearch: "",
+        spaceToggles: !searchable && canInteract,
+        clearSearchAfterSubmit: props.clearSearchOnChange !== false,
         // A pick: the new value (Picked), then, for one that toggled off
         // (`multiple`), `onRemove`, or a parent expanding (`checkbox` with
         // `expandOnClick`).
@@ -640,7 +666,7 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
           if (reason !== "item-press") return undefined
           const next = requested === null ? [] : typeof requested === "string" ? [requested] : requested
           if (isCheckbox) {
-            const val = [...next.filter((v) => !values.includes(v)), ...values.filter((v) => !next.includes(v))][0]
+            const val = [...next.filter((v) => !kitValues.includes(v)), ...kitValues.filter((v) => !next.includes(v))][0]
             return val !== undefined && props.expandOnClick === true && isParent(val) && !expandedState[val]
               ? toggleExpand(val)
               : undefined
@@ -657,7 +683,12 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
             return Pill(h, {
               theme,
               withRemoveButton: !readOnly,
-              onRemove,
+              // Mantine's pill `onRemove`: `onChange` without it, then `onRemove`.
+              removePart: (button) =>
+                requests.remove(button as any, [
+                  PillsInputRequestsEvents.RequestedValue({ value: removeValue(item) }),
+                  PillsInputRequestsEvents.Removed({ value: item })
+                ]) as typeof button,
               unstyled: props.unstyled,
               disabled,
               group: { size, disabled },
@@ -711,9 +742,6 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
                   part: (field) =>
                     (requests.field(field as any, {
                       keydown: (key) => {
-                        if (key.key === " " && !searchable) {
-                          return canInteract && !props.dropdownOpened ? [PillsInputRequestsEvents.RequestedOpen()] : undefined
-                        }
                         const last = values[values.length - 1]
                         if (key.key === "Backspace" && search.length === 0 && last !== undefined && !key.composing && !readOnly) {
                           return [
@@ -722,8 +750,7 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
                           ]
                         }
                         return undefined
-                      },
-                      blur: () => (search === "" ? undefined : [PillsInputRequestsEvents.RequestedSearch({ search: "" })])
+                      }
                     }) as any).on("keydown", ({ key }: Html.KeyPayload) => navigationKey(combobox, key), { preventDefault: true }),
                   id: inputId,
                   placeholder: props.placeholder,
@@ -733,9 +760,7 @@ export const TreeSelect = <Msg>(h: Html.H<Msg>, options: TreeSelectOptions<Msg>)
                   disabled,
                   readOnly: readOnly || !searchable,
                   pointer: !searchable,
-                  onFocus: searchable && props.openOnFocus !== false && canInteract && !props.dropdownOpened
-                    ? props.onDropdownOpen ?? props.onFocus
-                    : props.onFocus,
+                  onFocus: props.onFocus,
                   onBlur: props.onBlur
                 })
               )

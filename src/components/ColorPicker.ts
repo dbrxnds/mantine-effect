@@ -536,7 +536,13 @@ const Hsva = Schema.Struct({ h: Schema.Number, s: Schema.Number, v: Schema.Numbe
 
 export const ColorPickerStateProps = Schema.Struct({
   value: Schema.String,
-  format: Schema.String
+  format: Schema.String,
+  /**
+   * The dropdown a `ColorInput` draws the picker in is open: each opening
+   * starts the picker over from `value` and `format`, as Mantine mounts a
+   * fresh `ColorPicker` in its dropdown. A standalone picker leaves it out.
+   */
+  opened: Schema.optional(Schema.Boolean)
 })
 export type ColorPickerStateProps = typeof ColorPickerStateProps.Type
 
@@ -561,7 +567,8 @@ export const ColorPickerStateMessage = UiSchema.TaggedEnum({
   Ended: { control: Control, x: Schema.Number, y: Schema.Number },
   ClickedSwatch: { color: Schema.String },
   ChangedValue: { value: Schema.String },
-  ChangedFormat: { format: Schema.String }
+  ChangedFormat: { format: Schema.String },
+  OpenedDropdown: {}
 })
 export type ColorPickerStateMessage = typeof ColorPickerStateMessage.Type
 
@@ -628,7 +635,13 @@ export const ColorPickerState = Html.component({
       ChangedFormat: ({ format }) =>
         format === $.model.format
           ? $.model
-          : $.evolve({ format }).emit(ColorPickerStateEvents.Changed({ value: convertHsvaTo(format, $.model.parsed) }))
+          // A closed dropdown has no picker in Mantine to convert the value.
+          : $.props.opened === false
+          ? $.evolve({ format })
+          : $.evolve({ format }).emit(ColorPickerStateEvents.Changed({ value: convertHsvaTo(format, $.model.parsed) })),
+      OpenedDropdown: () =>
+        $.evolve({ parsed: parseColor($.props.value), scrubbing: false, format: $.props.format })
+          .run(Command.interrupt(WaitAfterScrub))
     }),
   subscriptions: ({ props }) => [
     Subscription.make(
@@ -640,6 +653,11 @@ export const ColorPickerState = Html.component({
       "format",
       props.format,
       (format: string) => Stream.make(ColorPickerStateMessage.ChangedFormat({ format }))
+    ),
+    Subscription.make(
+      "opened",
+      props.opened === true,
+      (opened: boolean) => opened ? Stream.make(ColorPickerStateMessage.OpenedDropdown()) : Stream.empty
     )
   ],
   parts: (p, model) => {

@@ -579,14 +579,19 @@ const overflows = (model: ScrollAreaFrameModel, orientation: ScrollbarOrientatio
     ? model.viewport.offsetWidth < model.viewport.scrollWidth
     : model.viewport.offsetHeight < model.viewport.scrollHeight
 
-/** Whether a scrollbar is in the DOM, per `type` (Mantine's Hover/Scroll/Auto/Visible). */
+/**
+ * Whether a scrollbar is in the DOM, per `type` (Mantine's Hover/Scroll/Auto/Visible).
+ * Mantine's Hover scrollbar is force-mounted but hands an Auto scrollbar no
+ * `forceMount`: it's drawn while its axis overflows, hovered or not, its
+ * `data-state` saying whether the pointer is over the root.
+ */
 export const scrollbarRendered = (
   props: Pick<ScrollAreaFrameProps, "type" | "scrollbars">,
   model: ScrollAreaFrameModel,
   orientation: ScrollbarOrientation
 ): boolean =>
   hasAxis(props.scrollbars, orientation) &&
-  (props.type === "hover" ? model.hovered && overflows(model, orientation) : true)
+  (props.type === "hover" ? overflows(model, orientation) : true)
 
 const cornerActive = (props: ScrollAreaFrameProps, model: ScrollAreaFrameModel) =>
   props.type !== "scroll" && scrollbarRendered(props, model, "horizontal") &&
@@ -726,7 +731,7 @@ export const ScrollAreaFrame = Html.component({
       const state = props.type === "always" || props.type === "never"
         ? undefined
         : props.type === "hover"
-        ? "visible"
+        ? (model.hovered ? "visible" : "hidden")
         : props.type === "auto"
         ? (overflows(model, orientation) ? "visible" : "hidden")
         : (model.scrollState[orientation] === "hidden" ? "hidden" : "visible")
@@ -737,7 +742,10 @@ export const ScrollAreaFrame = Html.component({
       const offset = horizontal
         ? getThumbOffsetFromScroll(model.viewport.scrollLeft, sizes, props.dir)
         : getThumbOffsetFromScroll(model.viewport.scrollTop, sizes)
+      // Keyed: a horizontal scrollbar that appears before the vertical one
+      // must not take over the vertical one's element (and its mount).
       return h.div
+        .key(orientation)
         .class(props.scrollbar.className)
         .style(style as Html.Style)
         .attrs({

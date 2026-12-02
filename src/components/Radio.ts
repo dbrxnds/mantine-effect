@@ -161,15 +161,18 @@ export interface RadioOptions<Msg>
   readonly onChange?: ((checked: boolean) => NoInfer<Msg> | undefined) | undefined
   /** Set by `group.item`: the group's size, used when `size` isn't given. */
   readonly groupSize?: MantineSize | (string & {}) | number | undefined
+  /** Set by `group.item`: the group's `disabled`, which wins over the radio's own when set (Mantine's `ctx.disabled ?? disabled`). */
+  readonly groupDisabled?: boolean | undefined
 }
 
 /** Mantine's `Radio`. Returns the root. */
 export const Radio = <Msg>(h: Html.H<Msg>, options: RadioOptions<Msg> = {}) => {
-  const props = useProps(
+  const resolved = useProps(
     "Radio",
     { labelPosition: "right", withErrorStyles: true } as Partial<RadioOptions<Msg>>,
     options
   )
+  const props = resolved.groupDisabled === undefined ? resolved : { ...resolved, disabled: resolved.groupDisabled }
   const getStyles = createStyles<RadioSelector, typeof props>({
     name: "Radio",
     classes: RadioClasses,
@@ -227,7 +230,8 @@ export interface RadioGroupItem<Msg> {
   readonly name: string
   readonly checked: boolean
   readonly onChange: (checked: boolean) => NoInfer<Msg> | undefined
-  readonly disabled?: boolean | undefined
+  /** The group's `disabled`: a radio takes it over its own; a card ignores it, as Mantine's. */
+  readonly groupDisabled?: boolean | undefined
   readonly groupSize?: MantineSize | (string & {}) | number | undefined
 }
 
@@ -271,7 +275,7 @@ export const RadioGroup = <Msg>(h: Html.H<Msg>, options: RadioGroupOptions<Msg> 
       name,
       checked: value === item,
       onChange: () => props.readOnly || onChange === undefined ? undefined : onChange(item),
-      ...(props.disabled !== undefined ? { disabled: props.disabled } : {}),
+      ...(props.disabled !== undefined ? { groupDisabled: props.disabled } : {}),
       ...(props.size !== undefined ? { groupSize: props.size } : {})
     })
   }
@@ -386,6 +390,8 @@ export interface RadioCardOptions<Msg> extends BoxProps, StylesApiProps<"card">,
   readonly onChange?: ((checked: boolean) => NoInfer<Msg> | undefined) | undefined
   /** Ignored: lets `group.item(value)` spread in. */
   readonly groupSize?: unknown
+  /** Ignored, as Mantine's card ignores the group's `disabled`. */
+  readonly groupDisabled?: unknown
 }
 
 /**

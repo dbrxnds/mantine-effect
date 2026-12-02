@@ -25,11 +25,13 @@
  *     children: (combobox) => ComboboxPopoverTarget(combobox, Button(h, {}).children("Pick"))
  *   })
  *
- * A pick asks for the new value (`null` for the checked option with
- * `allowDeselect`, the toggled list with `multiple`), sends `onOptionSubmit`
- * first, and, without `multiple`, asks to close. With `searchable`, the
- * search asks to be emptied once the dropdown closes, or after a pick with
- * `multiple`.
+ * A press on the target toggles the dropdown; Enter and the arrows open it,
+ * Space toggles it, the arrows walk the options and Enter picks, from the
+ * target (which keeps focus) or the search field (focused on open). A pick
+ * sends `onOptionSubmit`, asks for the new value (`null` for the checked
+ * option with `allowDeselect`, the toggled list with `multiple`) and,
+ * without `multiple`, asks to close; with `searchable` it then asks for the
+ * empty search.
  *
  * Declared divergences:
  * - State ownership: `value`, `dropdownOpened` and `searchValue` are
@@ -40,10 +42,7 @@
  * - Popups use the top layer through the kit (see `Combobox.ts`): the
  *   target is the kit's trigger (`data-combobox-trigger`, its ARIA), the
  *   dropdown the kit's popup for a trigger (`role="dialog"`), and the search
- *   field the kit's input. The kit walks the options from that input only,
- *   so without `searchable` the arrow keys open the dropdown and put focus
- *   in it, but don't move through the options (the kit's input part takes
- *   only an `<input>`, and Mantine has none here).
+ *   field the kit's input (with its `aria-expanded`).
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -208,6 +207,7 @@ export const ComboboxPopover = <Msg>(h: Html.H<Msg>, options: ComboboxPopoverOpt
     classNames: props.classNames,
     styles: props.styles,
     unstyled: props.unstyled,
+    returnFocus: true,
     ...props.comboboxProps,
     opened: props.dropdownOpened,
     onDropdownOpen: props.onDropdownOpen,
@@ -225,9 +225,14 @@ export const ComboboxPopover = <Msg>(h: Html.H<Msg>, options: ComboboxPopoverOpt
     multiple,
     search,
     onSearchChange: (text) => (searchable ? props.onSearchChange?.(text) : undefined),
-    syncSearch: searchable,
     selectFirstOptionOnDropdownOpen: props.selectFirstOptionOnDropdownOpen,
     targetType: "button",
+    targetKeys: "button",
+    resetOnClose: true,
+    resetOnSearch: true,
+    resetOnSubmit: multiple && searchable,
+    clearSearchAfterSubmit: searchable,
+    focusSearchOnOpen: searchable,
     closeOnOptionSubmit: !multiple,
     view: (combobox) => {
       const optionProps = {

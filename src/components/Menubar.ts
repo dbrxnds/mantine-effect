@@ -26,6 +26,10 @@
  *     ]
  *   })
  *
+ * A letter on a target moves focus to the next enabled target whose label
+ * starts with it (and opens its menu if one is open), as Mantine's
+ * `MenubarTarget` typeahead does (`FocusMatchingTarget`).
+ *
  * Transitions are Mantine's: a menu animates in only when none was open,
  * and out only when the bar closes (moving between menus is instant).
  * `trigger: "hover"` opens a target's menu on hover and closes it 120ms
@@ -66,7 +70,9 @@ const MenubarStateMessage = UiSchema.TaggedEnum({
   LeftTarget: {},
   EnteredDropdown: {},
   LeftDropdown: {},
-  CompletedWaitBeforeClosing: { run: Schema.Number }
+  CompletedWaitBeforeClosing: { run: Schema.Number },
+  PressedTargetKey: { index: Schema.Number, key: Schema.String },
+  CompletedFocusMatchingTarget: { index: Schema.NullOr(Schema.Number) }
 })
 
 const MenubarStateEvents = UiSchema.TaggedEnum({
@@ -81,13 +87,46 @@ const WaitBeforeClosing = Command.make(
 )
 
 /**
+ * Mantine's `MenubarTarget` typeahead: from the target at `from`, focuses
+ * the next enabled target of the bar `id` whose label starts with `char`,
+ * and reports its index (`null` when none matches).
+ */
+const FocusMatchingTarget = Command.make(
+  "FocusMatchingTarget",
+  { args: { id: Schema.String, from: Schema.Number, char: Schema.String } },
+  ({ char, from, id }) =>
+    Effect.sync(() => {
+      const prefix = `${id}-`
+      const targets = Array.from(document.querySelectorAll<HTMLElement>("[data-menubar-target]"))
+        .filter((node) => node.getAttribute("data-menubar-id")?.startsWith(prefix) === true)
+      const at = targets.findIndex((node) => node.getAttribute("data-menubar-id") === `${prefix}${from}`)
+      for (let offset = 1; offset <= targets.length; offset += 1) {
+        const node = targets[(at + offset) % targets.length]
+        if (
+          node !== undefined && !(node as HTMLButtonElement).disabled && !node.hasAttribute("data-disabled") &&
+          (node.textContent ?? "").trim().toLowerCase().startsWith(char)
+        ) {
+          node.focus()
+          return MenubarStateMessage.CompletedFocusMatchingTarget({
+            index: Number(node.getAttribute("data-menubar-id")!.slice(prefix.length))
+          })
+        }
+      }
+      return MenubarStateMessage.CompletedFocusMatchingTarget({ index: null })
+    })
+)
+
+/** Mantine's `isPrintableKey`: one character, not Space, no Ctrl/Meta/Alt. */
+const isPrintableKey = (key: string, modified: boolean) => key.length === 1 && key !== " " && !modified
+
+/**
  * What Mantine's Menubar keeps in refs and timeouts: the menu open before
  * the current one (enter animations run only from none), and the hover
  * trigger's close timer.
  */
 export const MenubarState = Html.component({
   name: "MenubarState",
-  props: Schema.Struct({ openIndex: Schema.NullOr(Schema.Number), hover: Schema.Boolean }),
+  props: Schema.Struct({ id: Schema.String, openIndex: Schema.NullOr(Schema.Number), hover: Schema.Boolean }),
   model: Schema.Struct({
     current: Schema.NullOr(Schema.Number),
     previous: Schema.NullOr(Schema.Number),
@@ -118,7 +157,14 @@ export const MenubarState = Html.component({
         return $.evolve({ run }).run(WaitBeforeClosing.make({ run }))
       },
       CompletedWaitBeforeClosing: ({ run }) =>
-        run === $.model.run && $.props.openIndex !== null ? $.emit(MenubarStateEvents.RequestedClose()) : $.model
+        run === $.model.run && $.props.openIndex !== null ? $.emit(MenubarStateEvents.RequestedClose()) : $.model,
+      PressedTargetKey: ({ index, key }) =>
+        $.run(FocusMatchingTarget.make({ id: $.props.id, from: index, char: key.toLowerCase() })),
+      // With a menu open, the matched target's menu opens in its place.
+      CompletedFocusMatchingTarget: ({ index }) =>
+        index !== null && $.props.openIndex !== null && $.props.openIndex !== index
+          ? $.emit(MenubarStateEvents.RequestedOpen({ index }))
+          : $.model
     }),
   subscriptions: ({ props }) => [
     Subscription.make(
@@ -133,6 +179,8 @@ export const MenubarState = Html.component({
     target: p.part((b: any, index: number) =>
       b.on("pointerenter", () => MenubarStateMessage.EnteredTarget({ index }))
         .on("pointerleave", () => MenubarStateMessage.LeftTarget())
+        .on("keydown", ({ alt, ctrl, key, meta }: Html.KeyPayload) =>
+          isPrintableKey(key, alt || ctrl || meta) ? MenubarStateMessage.PressedTargetKey({ index, key }) : undefined)
     ),
     dropdown: p.part((b: any) =>
       b.on("pointerenter", () => MenubarStateMessage.EnteredDropdown())
@@ -184,7 +232,7 @@ export const Menubar = <Msg>(h: Html.H<Msg>, options: MenubarOptions<Msg>): View
   const id = h.id("mantine-Menubar", props.key)
   return MenubarState(h, {
     ...(props.key === undefined ? {} : { key: props.key }),
-    props: { openIndex: props.openIndex, hover: props.trigger === "hover" },
+    props: { id, openIndex: props.openIndex, hover: props.trigger === "hover" },
     onEmit: {
       RequestedOpen: ({ index }) => props.onOpenChange?.(index),
       RequestedClose: () => props.onOpenChange?.(null)

@@ -572,8 +572,12 @@ export type TreeControllerProps = typeof TreeControllerProps.Type
 const DragOver = Schema.Struct({ value: Schema.String, position: Schema.Literals(["before", "after", "inside"]) })
 
 export const TreeControllerModel = Schema.Struct({
-  /** The node focused with the keyboard: `data-focus-ring`. */
-  focusRing: Schema.NullOr(Schema.String),
+  /**
+   * The nodes with `data-focus-ring`: Mantine sets it on the node the
+   * keyboard moves to and removes it when focus leaves that node's element,
+   * so an ancestor keeps it while focus is on one of its descendants.
+   */
+  focusRing: Schema.Array(Schema.String),
   /** A press inside the tree, for the click-outside check that follows it on the document. */
   pressedInside: Schema.Boolean,
   dragged: Schema.NullOr(Schema.String),
@@ -586,7 +590,10 @@ export type TreeControllerModel = typeof TreeControllerModel.Type
 export const TreeControllerMessage = UiSchema.TaggedEnum({
   ClickedNode: { value: Schema.String, shift: Schema.Boolean },
   PressedNodeKey: { value: Schema.String, key: Schema.String, shift: Schema.Boolean },
-  BlurredNode: { value: Schema.String },
+  /** Focus arrived on a node, or on an element inside it. */
+  FocusedNode: { value: Schema.String },
+  /** Focus left the tree. */
+  BlurredTree: {},
   PressedTree: {},
   PressedDocument: {},
   PressedDragHandle: { value: Schema.String },
@@ -617,6 +624,18 @@ const flatValuesOf = (data: ReadonlyArray<TreeNodeShape>): Array<string> =>
     if (node.children) acc.push(...flatValuesOf(node.children))
     return acc
   }, [])
+
+/** The values of a node and of the nodes above it. */
+const ancestorsOf = (value: string, data: ReadonlyArray<TreeNodeShape>): ReadonlyArray<string> => {
+  for (const node of data) {
+    if (node.value === value) return [value]
+    if (Array.isArray(node.children)) {
+      const below = ancestorsOf(value, node.children)
+      if (below.length > 0) return [node.value, ...below]
+    }
+  }
+  return []
+}
 
 const focusNode = (value: string) => HtmlCommand.Focus.make({ ref: TreeNodeRef.at(value) }).pipe(Command.asNoop)
 
@@ -651,7 +670,7 @@ export const TreeController = Html.component({
   events: TreeControllerEvents,
   restore: false
 }).make({
-  init: () => ({ focusRing: null, pressedInside: false, dragged: null, dragOver: null, dragHandle: null }),
+  init: () => ({ focusRing: [], pressedInside: false, dragged: null, dragOver: null, dragHandle: null }),
   update: ($, message) => {
     const props = $.props
     const data = props.data
@@ -674,7 +693,7 @@ export const TreeController = Html.component({
     return TreeControllerMessage.match(message, {
       ClickedNode: ({ value, shift }) => {
         const node = findTreeNode(value, data)
-        const focus = $.evolve({ pressedInside: true }).run(focusNode(value))
+        const focus = $.run(focusNode(value))
         if (props.flat !== true && props.allowRangeSelection !== false && shift && state.anchorNode) {
           return focus.emit(requested(setSelectedState(state, valuesRange(state.anchorNode, value, flatValuesOf(data)))))
         }
@@ -694,7 +713,10 @@ export const TreeController = Html.component({
         const visible = flattenTreeData(data, state.expandedState)
         const index = visible.findIndex((row) => row.node.value === value)
         const moveTo = (target: string | undefined, step: any = $) =>
-          target === undefined ? step : step.evolve({ focusRing: target }).run(focusNode(target))
+          target === undefined
+            ? step
+            : step.evolve({ focusRing: (ring: ReadonlyArray<string>) => ring.includes(target) ? ring : [...ring, target] })
+              .run(focusNode(target))
         if (key === expandKey) {
           if (isExpanded) {
             const next = visible[index + 1]
@@ -728,7 +750,17 @@ export const TreeController = Html.component({
         }
         return $.model
       },
-      BlurredNode: ({ value }) => $.model.focusRing === value ? $.evolve({ focusRing: null }) : $.model,
+      // Mantine's onBlur on each node, as React's focusout bubbles through
+      // the node and its ancestors: a node keeps its ring only while focus
+      // is inside its element. The ring is only ever on the focused node's
+      // element and those around it, so that leaves the rings around the
+      // newly focused node (for flat rows, only its own).
+      FocusedNode: ({ value }) => {
+        const around = props.flat === true ? [value] : ancestorsOf(value, data)
+        const ring = $.model.focusRing.filter((item) => around.includes(item))
+        return ring.length === $.model.focusRing.length ? $.model : $.evolve({ focusRing: ring })
+      },
+      BlurredTree: () => $.model.focusRing.length === 0 ? $.model : $.evolve({ focusRing: [] }),
       PressedTree: () => $.evolve({ pressedInside: true }),
       PressedDocument: () => {
         if ($.model.pressedInside) return $.evolve({ pressedInside: false })
@@ -765,12 +797,14 @@ export const TreeController = Html.component({
   parts: (p, model) => {
     const props = p.props
     const state = props.state
-    const press = (b: any) => b.on("mousedown", () => TreeControllerMessage.PressedTree())
+    const press = (b: any) =>
+      b.on("mousedown", () => TreeControllerMessage.PressedTree())
+        .on("focusout", ({ within }: Html.FocusOutPayload) => within ? undefined : TreeControllerMessage.BlurredTree())
     const nodeOf = (b: any, value: string, tabIndex: number) =>
       b.ref(TreeNodeRef.at(value) as never)
         .attrs({
           tabindex: String(tabIndex),
-          "data-focus-ring": model.focusRing === value ? "true" : undefined,
+          "data-focus-ring": model.focusRing.includes(value) ? "true" : undefined,
           "data-dragging": model.dragged === value ? "true" : undefined
         })
         .on("keydown", (payload: Html.KeyPayload) => {
@@ -780,7 +814,7 @@ export const TreeController = Html.component({
             ? TreeControllerMessage.PressedNodeKey({ value, key, shift: payload.shift })
             : undefined
         }, { preventDefault: true })
-        .on("blur", () => TreeControllerMessage.BlurredNode({ value }))
+        .on("focusin", () => TreeControllerMessage.FocusedNode({ value }))
     return {
       state,
       focusRing: model.focusRing,
@@ -831,7 +865,7 @@ type AnyPart<Args extends ReadonlyArray<any>> = <B extends View.PartTarget<any>>
 /** The parts a `TreeController` hands its closure. */
 export interface TreeControllerParts {
   readonly state: TreeState
-  readonly focusRing: string | null
+  readonly focusRing: ReadonlyArray<string>
   readonly dragged: string | null
   readonly dragOver: { readonly value: string; readonly position: TreeDropPosition } | null
   readonly root: AnyPart<[]>

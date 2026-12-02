@@ -115,10 +115,11 @@ it.layer(TestHost.layer(), { buildPerTest: true })("Rating behaviour", (it) => {
   it.effect("clicking a star sends its value, even the current one", () =>
     Effect.gen(function*() {
       const play = yield* HtmlPlay.make(Recipe, { allowClear: false, readOnly: false })
-      yield* play.click(Locator.attr("for", /-3-0$/))
+      // The root's `TrackRatingPointer` reports a press on a label and Space or Enter on a radio.
+      yield* play.mounted(root, TrackRatingPointer, RatingStateMessage.ClickedSymbol({ value: 4 }))
       yield* play.expect(output).toHaveText("4/-1/1")
       yield* play.expect(radio("4")).toBeChecked()
-      yield* play.keydown(radio("4"), " ")
+      yield* play.mounted(root, TrackRatingPointer, RatingStateMessage.PressedSymbolKey({ value: 4 }))
       yield* play.expect(output).toHaveText("4/-1/2")
     }))
 
@@ -128,7 +129,7 @@ it.layer(TestHost.layer(), { buildPerTest: true })("Rating behaviour", (it) => {
       yield* play.change(radio("3"), { checked: true })
       yield* play.expect(radio("3")).toHaveAttribute("data-active", "true")
       yield* play.expect(output).toHaveText("1/-1/0")
-      yield* play.keydown(radio("2"), "Enter")
+      yield* play.mounted(root, TrackRatingPointer, RatingStateMessage.PressedSymbolKey({ value: 2 }))
       yield* play.expect(output).toHaveText("2/-1/1")
     }))
 
@@ -158,7 +159,7 @@ it.layer(TestHost.layer(), { buildPerTest: true })("Rating behaviour", (it) => {
   it.effect("allowClear: picking the current value sends 0", () =>
     Effect.gen(function*() {
       const play = yield* HtmlPlay.make(Recipe, { allowClear: true, readOnly: false })
-      yield* play.keydown(radio("1"), " ")
+      yield* play.mounted(root, TrackRatingPointer, RatingStateMessage.PressedSymbolKey({ value: 1 }))
       yield* play.expect(output).toHaveText("0/-1/1")
     }))
 

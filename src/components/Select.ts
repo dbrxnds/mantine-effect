@@ -10,7 +10,8 @@
  * `ScrollArea.Autosize`; then the hidden input), classes, data attributes
  * and CSS variables.
  *
- * The kit owns the keyboard (arrows, Enter, Escape), the highlight, focus and
+ * `ComboboxStore` (Mantine's `useCombobox`, in `Combobox.ts`) owns the
+ * keyboard (arrows, Enter, Escape) and the highlight; the kit owns focus and
  * placement. The caller owns the value, whether the dropdown is open and,
  * when `searchable`, the search text:
  *
@@ -209,7 +210,15 @@ export const Select = <Msg>(h: Html.H<Msg>, options: SelectOptions<Msg>) => {
     value: props.value,
     search,
     onSearchChange: (text) => (searchable ? props.onSearchChange?.(text) : undefined),
-    syncSearch: searchable === true,
+    targetKeys: searchable ? "input" : "button",
+    activeOnOpen: true,
+    resetOnClose: true,
+    deferReset: true,
+    openOnFocus: searchable === true && props.openOnFocus !== false && canInteract,
+    resetOnSearch: true,
+    closeOnBlur: true,
+    valueSearch: selected?.label ?? "",
+    blurSearch: selected?.label ?? "",
     selectFirstOptionOnChange: props.selectFirstOptionOnChange,
     selectFirstOptionOnDropdownOpen: props.selectFirstOptionOnDropdownOpen,
     autoSelectOnBlur: props.autoSelectOnBlur,
@@ -218,10 +227,8 @@ export const Select = <Msg>(h: Html.H<Msg>, options: SelectOptions<Msg>) => {
     closeOnOptionSubmit: true,
     id: inputId,
     view: (combobox) => {
-      const opensOnFocus = searchable && props.openOnFocus !== false && canInteract && !props.dropdownOpened
       const target = ComboboxTarget(combobox, h.input, { autoComplete: props.autoComplete })
-      const focused = opensOnFocus && props.onDropdownOpen !== undefined ? target.on("focus", props.onDropdownOpen) : target
-      const withFocus = props.onFocus === undefined ? focused : focused.on("focus", props.onFocus)
+      const withFocus = props.onFocus === undefined ? target : target.on("focus", props.onFocus)
       const field = props.onBlur === undefined ? withFocus : withFocus.on("blur", props.onBlur)
       const clearButton = combobox.kit.clear({
         element: ComboboxClearButton(h, { theme, inputSize: props.size, ...props.clearButtonProps }),

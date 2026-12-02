@@ -2334,6 +2334,12 @@ export const propsTables: Readonly<Record<string, PropsTable>> = {
         "type": "MantineSize | (string & {}) | number",
         "required": false,
         "description": "Set by `group.item`: the group's size, used when `size` isn't given."
+      },
+      {
+        "name": "groupDisabled",
+        "type": "boolean",
+        "required": false,
+        "description": "Set by `group.item`: Mantine's `isDisabled` (the group is disabled, or `maxSelectedValues` is reached)."
       }
     ]
   },
@@ -2491,6 +2497,12 @@ export const propsTables: Readonly<Record<string, PropsTable>> = {
         "type": "unknown",
         "required": false,
         "description": "Ignored: lets `group.item(value)` spread in."
+      },
+      {
+        "name": "groupDisabled",
+        "type": "unknown",
+        "required": false,
+        "description": "Ignored, as Mantine's card ignores the group's `isDisabled`."
       }
     ]
   },
@@ -3233,10 +3245,130 @@ export const propsTables: Readonly<Record<string, PropsTable>> = {
         "description": "The user edited the text."
       },
       {
-        "name": "syncSearch",
+        "name": "withKeyboardNavigation",
         "type": "boolean",
         "required": false,
-        "description": "Also send the kit's own text changes to `onSearchChange`: the picked label, clearing, the selected label put back on close."
+        "description": "`false`: the target's arrows, Enter and Space do nothing (Mantine's `withKeyboardNavigation`)."
+      },
+      {
+        "name": "targetKeys",
+        "type": "\"input\" | \"button\"",
+        "required": false,
+        "description": "Mantine's `targetType` of the keys: `button` makes Enter open and Space toggle (a non-searchable Select)."
+      },
+      {
+        "name": "activeOnOpen",
+        "type": "boolean",
+        "required": false,
+        "description": "Opening points Enter at the checked option without highlighting it (Select's `onDropdownOpen`)."
+      },
+      {
+        "name": "resetOnClose",
+        "type": "boolean",
+        "required": false,
+        "description": "Closing drops the highlight (the inputs' `onDropdownClose`)."
+      },
+      {
+        "name": "deferReset",
+        "type": "boolean",
+        "required": false,
+        "description": "The reset on close comes after what the close changed (Mantine's `setTimeout`, Select and Autocomplete)."
+      },
+      {
+        "name": "openOnFocus",
+        "type": "boolean",
+        "required": false,
+        "description": "Focus on the target asks to open (the inputs' `openOnFocus`)."
+      },
+      {
+        "name": "resetOnSearch",
+        "type": "boolean",
+        "required": false,
+        "description": "A new search drops the highlight (the inputs' `handleSearchChange`)."
+      },
+      {
+        "name": "resetOnSubmit",
+        "type": "boolean",
+        "required": false,
+        "description": "A pick drops the highlight."
+      },
+      {
+        "name": "closeOnBlur",
+        "type": "boolean | \"caller\"",
+        "required": false,
+        "description": "The target's blur asks to close (the inputs' `onBlur`); `\"caller\"`: the\ncaller asks itself, after its own blur requests (TagsInput's\n`acceptValueOnBlur`), and the kit's focus-out is dropped."
+      },
+      {
+        "name": "valueSearch",
+        "type": "string",
+        "required": false,
+        "description": "The search a new value asks for (Select's selected label, Mantine's effect on its value)."
+      },
+      {
+        "name": "blurSearch",
+        "type": "string",
+        "required": false,
+        "description": "The search the target's blur asks for (Select's selected label, MultiSelect's `\"\"`)."
+      },
+      {
+        "name": "spaceToggles",
+        "type": "boolean",
+        "required": false,
+        "description": "Space on the target toggles the dropdown (a non-searchable MultiSelect)."
+      },
+      {
+        "name": "openOnChange",
+        "type": "boolean",
+        "required": false,
+        "description": "`false`: typing doesn't ask to open (TagsInput opens on focus only)."
+      },
+      {
+        "name": "clearFocuses",
+        "type": "boolean",
+        "required": false,
+        "description": "The clear button focuses the target, after its requests, and asks to\nopen (TagsInput); with `clearFirst`, only focuses (TreeSelect's\n`focusTarget()`)."
+      },
+      {
+        "name": "focusSearchOnOpen",
+        "type": "boolean",
+        "required": false,
+        "description": "Mantine's `combobox.focusSearchInput()` in `onDropdownOpen`: opening a\n`targetType: \"button\"` dropdown focuses its `ComboboxSearch`. Otherwise\nfocus stays on the button, where the kit would focus its popup."
+      },
+      {
+        "name": "submitOnly",
+        "type": "ReadonlyArray<string>",
+        "required": false,
+        "description": "Options whose pick only sends `onOptionSubmit`: no value, close or reset (TreeSelect's parents that expand on press)."
+      },
+      {
+        "name": "moveOnKey",
+        "type": "{ readonly key: string; readonly to: Readonly<Record<string, string>> }",
+        "required": false,
+        "description": "A key that moves the highlight from an option to another while open, as\na `combobox.selectOption(index)` in Mantine's keydown (TreeSelect's\nArrowLeft from a child to its parent)."
+      },
+      {
+        "name": "onOptionRemove",
+        "type": "((value: string) => Msg | undefined)",
+        "required": false,
+        "description": "A pick that unchecks an option of a `multiple` combobox sends it (MultiSelect's `onRemove`)."
+      },
+      {
+        "name": "clearSearchOnSubmit",
+        "type": "boolean",
+        "required": false,
+        "description": "A pick asks for the empty search before the new value (MultiSelect's `clearSearchOnChange`, TagsInput)."
+      },
+      {
+        "name": "clearSearchAfterSubmit",
+        "type": "boolean",
+        "required": false,
+        "description": "A pick asks for the empty search after the new value and the close (a searchable ComboboxPopover)."
+      },
+      {
+        "name": "clearFirst",
+        "type": "boolean",
+        "required": false,
+        "description": "The clear button sends `onClear` before asking for the empty value (MultiSelect's order)."
       },
       {
         "name": "targetType",
@@ -3258,9 +3390,9 @@ export const propsTables: Readonly<Record<string, PropsTable>> = {
       },
       {
         "name": "selectFirstOptionOnChange",
-        "type": "boolean",
+        "type": "boolean | \"open\"",
         "required": false,
-        "description": "Typing highlights the first option, as `combobox.selectFirstOption()` on change."
+        "description": "Typing highlights the first option, as `combobox.selectFirstOption()` on\nchange; `\"open\"` only while the dropdown is open (PhoneInput's effect)."
       },
       {
         "name": "selectFirstOptionOnDropdownOpen",
@@ -8654,6 +8786,12 @@ export const propsTables: Readonly<Record<string, PropsTable>> = {
         "description": "Props passed down to the remove button"
       },
       {
+        "name": "removePart",
+        "type": "(<B>(button: B) => B)",
+        "required": false,
+        "description": "Decorates the remove button, for a press that asks for more than one\nmessage (`PillsInputRequests`' `remove` part); in place of `onRemove`."
+      },
+      {
         "name": "disabled",
         "type": "boolean",
         "required": false,
@@ -9507,6 +9645,12 @@ export const propsTables: Readonly<Record<string, PropsTable>> = {
         "type": "MantineSize | (string & {}) | number",
         "required": false,
         "description": "Set by `group.item`: the group's size, used when `size` isn't given."
+      },
+      {
+        "name": "groupDisabled",
+        "type": "boolean",
+        "required": false,
+        "description": "Set by `group.item`: the group's `disabled`, which wins over the radio's own when set (Mantine's `ctx.disabled ?? disabled`)."
       }
     ]
   },
@@ -9646,6 +9790,12 @@ export const propsTables: Readonly<Record<string, PropsTable>> = {
         "type": "unknown",
         "required": false,
         "description": "Ignored: lets `group.item(value)` spread in."
+      },
+      {
+        "name": "groupDisabled",
+        "type": "unknown",
+        "required": false,
+        "description": "Ignored, as Mantine's card ignores the group's `disabled`."
       }
     ]
   },
@@ -11465,6 +11615,12 @@ export const propsTables: Readonly<Record<string, PropsTable>> = {
         "type": "MantineSize | (string & {}) | number",
         "required": false,
         "description": "Set by `group.item`: the group's size, used when `size` isn't given."
+      },
+      {
+        "name": "groupDisabled",
+        "type": "boolean",
+        "required": false,
+        "description": "Set by `group.item`: Mantine's `isDisabled` (the group is disabled, or `maxSelectedValues` is reached)."
       }
     ]
   },

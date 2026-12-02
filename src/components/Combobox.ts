@@ -16,9 +16,10 @@
  * Mantine's compound `Combobox` (a `useCombobox` store, then
  * `Combobox.Target`, `Combobox.Dropdown`, `Combobox.Options`,
  * `Combobox.Option`…) is `Combobox(h, { …, view })`: the caller owns
- * `opened` (the store's `dropdownOpened`), the kit owns the highlighted
- * option, the keyboard, focus and placement, and `view` gets the combobox
- * to hand to each part:
+ * `opened` (the store's `dropdownOpened`), `ComboboxStore` owns the
+ * highlighted option and the target's keyboard, the kit owns focus,
+ * dismissal and placement, and `view` gets the combobox to hand to each
+ * part:
  *
  *   Combobox(h, {
  *     opened: model.open,
@@ -49,10 +50,15 @@
  * options inside `ScrollAreaAutosize` (from `ScrollArea.ts`).
  *
  * `ComboboxStore` is Mantine's `useCombobox`: a headless component on the
- * kit's combobox that keeps the highlighted option and turns the kit's
- * requests into Mantine's (`onOptionSubmit`, the new selection, the search,
- * the clear button), several per user act when Mantine does several things
- * (a pick on blur with `autoSelectOnBlur` submits, then closes). The
+ * kit's combobox that keeps the selected option index and the highlight,
+ * walks them with the target's keys as Mantine's store does (the kit walks
+ * one stand-in item), and turns the kit's requests into Mantine's
+ * (`onOptionSubmit`, the new selection, the search, the clear button),
+ * several per user act when Mantine does several things (a pick on blur
+ * with `autoSelectOnBlur` submits, then closes). The inputs' handlers that
+ * Mantine writes around the store (open on focus or press, close on blur,
+ * the highlight on open, on close and as the search changes, the clear
+ * button's order, Escape's focus return) are its options. The
  * dropdown's `transitionProps` (`fade`, `0` ms by default) run through the
  * headless `Transition` (Popover.ts' `withTransition`), and the kit holds
  * the popup through the exit.
@@ -84,10 +90,10 @@
  *   `role="status"` live region on the empty message; `type`/`tabindex`/
  *   `data-visible` on the clear button.
  */
-import { UiSchema, type View } from "@effect/ui"
+import { type Component, Mount, Subscription, UiSchema, type View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Combobox as KitCombobox, ComboboxProps } from "@effect/ui-kit"
-import { Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { ComboboxClasses, PopoverClasses } from "../core/classes.ts"
 import { getThemeColor } from "../core/color.ts"
 import {
@@ -419,6 +425,11 @@ export type ComboboxTransitionProps<Msg = never> = TransitionOverride<Msg>
 
 /** Mantine's Popover props of a Combobox (`comboboxProps` of the inputs built on it). */
 export interface ComboboxDropdownProps<Msg = never> {
+  /**
+   * Mantine Popover's `returnFocus` (`false` by default): closing a
+   * `targetType: "button"` dropdown puts focus back on the button.
+   */
+  readonly returnFocus?: boolean | undefined
   /** `bottom` by default. */
   readonly position?: FloatingPosition | undefined
   /** `8` by default; Floating UI's axes object moves along the edge too. */
@@ -487,6 +498,19 @@ export interface KitComboboxParts {
   readonly groupLabel: <B>(options: { readonly element: B; readonly group: string }) => B
   readonly empty: <B>(element: B) => B
   readonly clear: <B>(options: { readonly element: B; readonly keepMounted?: boolean | undefined }) => B | undefined
+  /** The store's: the target's keys (and blur), Mantine's `useComboboxTargetProps`. */
+  readonly target: <B>(element: B) => B
+  /** The store's: an option's press (and hover), by value. */
+  readonly option: <B>(element: B, value: string, disabled: boolean) => B
+  /**
+   * The store's: the open list's keys on another field (arrows, Enter on the
+   * highlight, Escape), as PhoneInput's `handleInputKeyDown` drives the store.
+   */
+  readonly listKeys: <B>(element: B) => B
+  /** The store's id of the option with this value. */
+  readonly optionId: (value: string) => string
+  /** The highlighted option's id while open, for the target's `aria-activedescendant`. */
+  readonly activeDescendant: string | undefined
 }
 
 /** What every part of a Combobox reads: Mantine's `ComboboxContext`. */
@@ -531,15 +555,74 @@ export interface ComboboxOptions<Msg>
   readonly search?: string | undefined
   /** The user edited the text. */
   readonly onSearchChange?: ((search: string) => Msg | undefined) | undefined
-  /** Also send the kit's own text changes to `onSearchChange`: the picked label, clearing, the selected label put back on close. */
-  readonly syncSearch?: boolean | undefined
+  /** `false`: the target's arrows, Enter and Space do nothing (Mantine's `withKeyboardNavigation`). */
+  readonly withKeyboardNavigation?: boolean | undefined
+  /** Mantine's `targetType` of the keys: `button` makes Enter open and Space toggle (a non-searchable Select). */
+  readonly targetKeys?: "input" | "button" | undefined
+  /** Opening points Enter at the checked option without highlighting it (Select's `onDropdownOpen`). */
+  readonly activeOnOpen?: boolean | undefined
+  /** Closing drops the highlight (the inputs' `onDropdownClose`). */
+  readonly resetOnClose?: boolean | undefined
+  /** The reset on close comes after what the close changed (Mantine's `setTimeout`, Select and Autocomplete). */
+  readonly deferReset?: boolean | undefined
+  /** Focus on the target asks to open (the inputs' `openOnFocus`). */
+  readonly openOnFocus?: boolean | undefined
+  /** A new search drops the highlight (the inputs' `handleSearchChange`). */
+  readonly resetOnSearch?: boolean | undefined
+  /** A pick drops the highlight. */
+  readonly resetOnSubmit?: boolean | undefined
+  /**
+   * The target's blur asks to close (the inputs' `onBlur`); `"caller"`: the
+   * caller asks itself, after its own blur requests (TagsInput's
+   * `acceptValueOnBlur`), and the kit's focus-out is dropped.
+   */
+  readonly closeOnBlur?: boolean | "caller" | undefined
+  /** The search a new value asks for (Select's selected label, Mantine's effect on its value). */
+  readonly valueSearch?: string | undefined
+  /** The search the target's blur asks for (Select's selected label, MultiSelect's `""`). */
+  readonly blurSearch?: string | undefined
+  /** Space on the target toggles the dropdown (a non-searchable MultiSelect). */
+  readonly spaceToggles?: boolean | undefined
+  /** `false`: typing doesn't ask to open (TagsInput opens on focus only). */
+  readonly openOnChange?: boolean | undefined
+  /**
+   * The clear button focuses the target, after its requests, and asks to
+   * open (TagsInput); with `clearFirst`, only focuses (TreeSelect's
+   * `focusTarget()`).
+   */
+  readonly clearFocuses?: boolean | undefined
+  /**
+   * Mantine's `combobox.focusSearchInput()` in `onDropdownOpen`: opening a
+   * `targetType: "button"` dropdown focuses its `ComboboxSearch`. Otherwise
+   * focus stays on the button, where the kit would focus its popup.
+   */
+  readonly focusSearchOnOpen?: boolean | undefined
+  /** Options whose pick only sends `onOptionSubmit`: no value, close or reset (TreeSelect's parents that expand on press). */
+  readonly submitOnly?: ReadonlyArray<string> | undefined
+  /**
+   * A key that moves the highlight from an option to another while open, as
+   * a `combobox.selectOption(index)` in Mantine's keydown (TreeSelect's
+   * ArrowLeft from a child to its parent).
+   */
+  readonly moveOnKey?: { readonly key: string; readonly to: Readonly<Record<string, string>> } | undefined
+  /** A pick that unchecks an option of a `multiple` combobox sends it (MultiSelect's `onRemove`). */
+  readonly onOptionRemove?: ((value: string) => Msg | undefined) | undefined
+  /** A pick asks for the empty search before the new value (MultiSelect's `clearSearchOnChange`, TagsInput). */
+  readonly clearSearchOnSubmit?: boolean | undefined
+  /** A pick asks for the empty search after the new value and the close (a searchable ComboboxPopover). */
+  readonly clearSearchAfterSubmit?: boolean | undefined
+  /** The clear button sends `onClear` before asking for the empty value (MultiSelect's order). */
+  readonly clearFirst?: boolean | undefined
   /** `input` by default; `button` makes the target the kit's trigger and `ComboboxSearch` the input. */
   readonly targetType?: "input" | "button" | undefined
   /** `sm` by default. */
   readonly size?: string | undefined
   readonly readOnly?: boolean | undefined
-  /** Typing highlights the first option, as `combobox.selectFirstOption()` on change. */
-  readonly selectFirstOptionOnChange?: boolean | undefined
+  /**
+   * Typing highlights the first option, as `combobox.selectFirstOption()` on
+   * change; `"open"` only while the dropdown is open (PhoneInput's effect).
+   */
+  readonly selectFirstOptionOnChange?: boolean | "open" | undefined
   /** Opening highlights the first option. */
   readonly selectFirstOptionOnDropdownOpen?: boolean | undefined
   /** A press on the input asks to open. `false` by default (Mantine leaves it to the target's `onClick`). */
@@ -584,20 +667,100 @@ const comboboxDefaults: Partial<ComboboxOptions<unknown>> = {
 // ComboboxStore: Mantine's `useCombobox` on the kit
 // ---------------------------------------------------------------------------
 
+/**
+ * The value of the one item the kit walks. Mantine's store walks the drawn
+ * options itself (skipping disabled ones, wrapping at the ends, opening on
+ * the checked option), so the store keeps the highlight and the kit is given
+ * this stand-in, always highlighted while open: the kit's own arrows, Enter
+ * and Space then land on it, and the store drops what it asks for.
+ */
+const STAND_IN = "\u0000mantine-combobox"
+
+const ComboboxStoreOption = Schema.Struct({ value: Schema.String, disabled: Schema.optional(Schema.Boolean) })
+
 export const ComboboxStoreProps = Schema.Struct({
   ...ComboboxProps.fields,
+  /** The drawn options, in order: what Mantine's store walks (the kit gets the stand-in). */
+  options: Schema.Array(ComboboxStoreOption),
   /** Ask to close after a pick, as Select does. Mantine leaves it to `onOptionSubmit`. */
   closeOnOptionSubmit: Schema.optional(Schema.Boolean),
-  /** Also ask for the kit's own text changes: the picked label, clearing, the selected label put back on close. */
-  syncSearch: Schema.optional(Schema.Boolean),
   /** When focus leaves, the highlighted option is submitted before the dropdown closes. */
-  autoSelectOnBlur: Schema.optional(Schema.Boolean)
+  autoSelectOnBlur: Schema.optional(Schema.Boolean),
+  /** `false`: the target has no keyboard navigation (Mantine's `withKeyboardNavigation`). */
+  keyboard: Schema.optional(Schema.Boolean),
+  /** Mantine's `targetType: "button"` keys: Enter opens, Space toggles. */
+  buttonKeys: Schema.optional(Schema.Boolean),
+  /** Opening highlights the first option (`selectFirstOption()` in `onDropdownOpen`). */
+  firstOnOpen: Schema.optional(Schema.Boolean),
+  /** Opening points the store at the checked option without showing it (Select's `updateSelectedOptionIndex("active")`). */
+  activeOnOpen: Schema.optional(Schema.Boolean),
+  /** A new search highlights the first option (`selectFirstOptionOnChange`); `"open"` only while open. */
+  firstOnChange: Schema.optional(Schema.Union([Schema.Boolean, Schema.Literals(["open"])])),
+  /** Closing drops the highlight (`resetSelectedOption()` in `onDropdownClose`). */
+  resetOnClose: Schema.optional(Schema.Boolean),
+  /**
+   * The reset on close is Mantine's `setTimeout(resetSelectedOption)` (Select,
+   * Autocomplete): it comes after what the close changed, so a search the
+   * close changed doesn't highlight the first option.
+   */
+  deferReset: Schema.optional(Schema.Boolean),
+  /** Focus on the target asks to open (`openOnFocus`). */
+  openOnFocus: Schema.optional(Schema.Boolean),
+  /** A new search drops the highlight (the inputs' `handleSearchChange`). */
+  resetOnSearch: Schema.optional(Schema.Boolean),
+  /** A pick drops the highlight. */
+  resetOnSubmit: Schema.optional(Schema.Boolean),
+  /** The pointer over an option drops the highlight (`resetSelectionOnOptionHover`). */
+  resetOnHover: Schema.optional(Schema.Boolean),
+  /** The target's blur asks to close (the inputs' `onBlur`). */
+  closeOnBlur: Schema.optional(Schema.Boolean),
+  ignoreFocusOut: Schema.optional(Schema.Boolean),
+  /** The search a new value asks for (Select's effect on its value). */
+  valueSearch: Schema.optional(Schema.String),
+  /** The search the target's blur asks for. */
+  blurSearch: Schema.optional(Schema.String),
+  /** Space on the target toggles the dropdown. */
+  spaceToggles: Schema.optional(Schema.Boolean),
+  /** `false`: typing doesn't ask to open. */
+  openOnChange: Schema.optional(Schema.Boolean),
+  /** The clear button focuses the target and asks to open. */
+  clearFocuses: Schema.optional(Schema.Boolean),
+  keepTargetFocus: Schema.optional(Schema.Boolean),
+  /**
+   * Escape in the popup focuses the target (a button target): Mantine's
+   * dropdown returns focus on Escape to what had it as it opened.
+   */
+  escapeFocusesTarget: Schema.optional(Schema.Boolean),
+  /** A pick asks for the empty search before the new value (MultiSelect's `clearSearchOnChange`). */
+  clearSearchOnSubmit: Schema.optional(Schema.Boolean),
+  /** A pick asks for the empty search after the new value and the close (ComboboxPopover). */
+  clearSearchAfterSubmit: Schema.optional(Schema.Boolean),
+  /** The clear button sends `Cleared` before asking for the empty value and search (MultiSelect's order). */
+  clearFirst: Schema.optional(Schema.Boolean),
+  /** The arrows wrap around the ends. `true` by default. */
+  loop: Schema.optional(Schema.Boolean),
+  /** Options whose pick only reports `Picked` (TreeSelect's parents that expand on press). */
+  submitOnly: Schema.optional(Schema.Array(Schema.String)),
+  /** A key that moves the highlight from an option to another (TreeSelect's ArrowLeft to the parent). */
+  moveOnKey: Schema.optional(Schema.Struct({ key: Schema.String, to: Schema.Record(Schema.String, Schema.String) }))
 })
 export type ComboboxStoreProps = typeof ComboboxStoreProps.Type
 
 export const ComboboxStoreModel = Schema.Struct({
-  /** The highlighted option, Mantine's selected option index. */
-  highlighted: Schema.NullOr(Schema.String)
+  /** Mantine's `selectedOptionIndex`: the option Enter picks, `-1` for none. */
+  index: Schema.Number,
+  /** The option drawn highlighted (`data-combobox-selected`). */
+  highlighted: Schema.NullOr(Schema.String),
+  /** The open, search, options and value the store last saw, to tell what changed. */
+  seen: Schema.NullOr(Schema.String),
+  /** A key asked to open: the open highlights what the key chose. */
+  keyOpened: Schema.Boolean,
+  /** What the store already asked for since `open` last changed. */
+  asked: Schema.NullOr(Schema.Literals(["open", "close"])),
+  /** Closed with `deferReset`: until it opens again, a new search highlights nothing. */
+  resetPending: Schema.Boolean,
+  /** Bumped to focus the target (`FocusComboboxTarget`). */
+  focusToken: Schema.Number
 })
 export type ComboboxStoreModel = typeof ComboboxStoreModel.Type
 
@@ -606,7 +769,13 @@ export const ComboboxStoreMessage = UiSchema.TaggedEnum({
   RequestedCloseCombobox: { reason: Schema.String },
   PickedCombobox: { value: Schema.NullOr(Schema.Union([Schema.String, Schema.Array(Schema.String)])), reason: Schema.String },
   RequestedInputValueCombobox: { inputValue: Schema.String, reason: Schema.String },
-  HighlightedCombobox: { value: Schema.NullOr(Schema.String) }
+  ChangedCombobox: { seen: Schema.String },
+  PressedTargetKey: { key: Schema.String },
+  BlurredTarget: {},
+  FocusedTarget: {},
+  ClickedOption: { value: Schema.String },
+  HoveredOption: {},
+  ClickedClear: {}
 })
 export type ComboboxStoreMessage = typeof ComboboxStoreMessage.Type
 
@@ -619,20 +788,111 @@ export const ComboboxStoreEvents = UiSchema.TaggedEnum({
   RequestedValue: { value: Schema.NullOr(Schema.Union([Schema.String, Schema.Array(Schema.String)])), reason: Schema.String },
   RequestedSearch: { search: Schema.String, reason: Schema.String },
   /** The clear button was pressed (after its `RequestedValue` and `RequestedSearch`). */
-  Cleared: {}
+  Cleared: {},
+  /** A pick unchecked this value of a `multiple` combobox (after its `RequestedValue`). */
+  Unpicked: { value: Schema.String }
 })
 export type ComboboxStoreEvents = typeof ComboboxStoreEvents.Type
 
 const valuesOfProp = (value: string | ReadonlyArray<string> | null | undefined): ReadonlyArray<string> =>
   value == null ? [] : typeof value === "string" ? [value] : value
 
+type StoreOption = typeof ComboboxStoreOption.Type
+type StoreModel = ComboboxStoreModel
+type StoreStep = Component.Step<StoreModel, ComboboxStoreMessage, ComboboxStoreEvents>
+
+// Mantine's `get-index`.
+const nextIndex = (current: number, options: ReadonlyArray<StoreOption>, loop: boolean): number => {
+  for (let i = current + 1; i < options.length; i += 1) if (options[i]!.disabled !== true) return i
+  if (loop) for (let i = 0; i < options.length; i += 1) if (options[i]!.disabled !== true) return i
+  return current
+}
+const previousIndex = (current: number, options: ReadonlyArray<StoreOption>, loop: boolean): number => {
+  for (let i = current - 1; i >= 0; i -= 1) if (options[i]!.disabled !== true) return i
+  if (loop) for (let i = options.length - 1; i > -1; i -= 1) if (options[i]!.disabled !== true) return i
+  return current
+}
+const firstIndex = (options: ReadonlyArray<StoreOption>): number => options.findIndex((option) => option.disabled !== true)
+
+/** Mantine's `selectOption`: the index wraps, a disabled option takes the index but not the highlight. */
+const selectOption = (model: StoreModel, options: ReadonlyArray<StoreOption>, index: number): StoreModel => {
+  const next = index >= options.length ? 0 : index < 0 ? options.length - 1 : index
+  const option = options[next]
+  return option !== undefined && option.disabled !== true
+    ? { ...model, index: next, highlighted: option.value }
+    : { ...model, index: next }
+}
+
+/** Mantine's `selectActiveOption`: the first checked option, or the first one. */
+const selectActiveOption = (model: StoreModel, options: ReadonlyArray<StoreOption>, values: ReadonlyArray<string>): StoreModel => {
+  const active = options.findIndex((option) => values.includes(option.value))
+  return selectOption(model, options, active === -1 ? 0 : active)
+}
+
+const resetOption = (model: StoreModel): StoreModel => ({ ...model, index: -1, highlighted: null })
+
+const seenOf = (props: ComboboxStoreProps): string =>
+  JSON.stringify([props.open, props.inputValue, props.options.map((option) => option.value), valuesOfProp(props.value)])
+
+/**
+ * Focuses the target each time `token` changes after mount (TagsInput's
+ * clear button). `triggerOnly`: a button target's search field in the popup
+ * is a target too, and isn't focused.
+ */
+export const FocusComboboxTarget = Mount.makeStream(
+  "FocusComboboxTarget",
+  { args: { token: Schema.Number, triggerOnly: Schema.Boolean } },
+  (node: HTMLElement, args, changes) =>
+    Stream.runForEach(changes, ({ token }) =>
+      Effect.sync(() => {
+        if (token !== args.token && !(args.triggerOnly && node.tagName === "INPUT")) node.focus()
+      })).pipe(Stream.fromEffect, Stream.drain)
+)
+
+/** Scrolls an option into view as it becomes highlighted, as Mantine's `selectOption`. */
+export const RevealComboboxOption = Mount.makeStream(
+  "RevealComboboxOption",
+  { args: { highlighted: Schema.Boolean } },
+  (node: HTMLElement, _args, changes) =>
+    Stream.runForEach(changes, ({ highlighted }) =>
+      Effect.sync(() => {
+        if (highlighted && typeof node.scrollIntoView === "function") node.scrollIntoView({ block: "nearest" })
+      })).pipe(Stream.fromEffect, Stream.drain)
+)
+
+const LIST_KEYS = new Set(["ArrowDown", "ArrowUp", "Enter", "Escape"])
+
+/** The keys the target handles (Mantine's `useComboboxTargetProps`), given the store's state. */
+const handledKey = (props: ComboboxStoreProps, model: StoreModel, key: string): boolean => {
+  if (props.keyboard === false || props.readOnly === true || props.disabled === true) return false
+  switch (key) {
+    case "ArrowDown":
+    case "ArrowUp":
+      return true
+    case "Enter":
+      return (props.open && model.index !== -1) || props.buttonKeys === true
+    case " ":
+      return props.buttonKeys === true || props.spaceToggles === true
+    case "Escape":
+      // The kit closes from its input or popup; a trigger keeping focus needs it here.
+      return props.open
+    default:
+      return props.open && props.moveOnKey?.key === key && model.index !== -1 &&
+        props.options[model.index] !== undefined && props.moveOnKey.to[props.options[model.index]!.value] !== undefined
+  }
+}
+
 /**
  * Mantine's `useCombobox` store as a headless component on the kit's
- * `Combobox`: it keeps the highlighted option, relays the kit's requests
- * as Mantine's store calls them (`onOptionSubmit` for a pick, the dropdown
- * left open after it unless `closeOnOptionSubmit`, typed text only unless
- * `syncSearch`), and submits the highlighted option when focus leaves with
- * `autoSelectOnBlur`. Its parts are the kit's.
+ * `Combobox`: it keeps the selected option index and the highlighted
+ * option, walks them with the target's arrows as Mantine's store does,
+ * submits the option Enter or a press picks (`onOptionSubmit`, then the new
+ * selection, then the close with `closeOnOptionSubmit`), runs the inputs'
+ * `onDropdownOpen`/`onDropdownClose`/search highlight policies, and relays
+ * the kit's own requests that Mantine has too (a press on the input,
+ * typing, a press outside, Escape, the clear button, a chip removed). Its
+ * parts are the kit's, with `highlighted` the store's, and `target` and
+ * `option` for the target's keys and the options' presses.
  */
 export const ComboboxStore = Html.component({
   name: "ComboboxStore",
@@ -642,61 +902,259 @@ export const ComboboxStore = Html.component({
   events: ComboboxStoreEvents,
   restore: false
 }).make({
-  init: () => ({ highlighted: null }),
-  update: ($, message) =>
-    ComboboxStoreMessage.match(message, {
-      RequestedOpenCombobox: ({ reason }) => $.emit(ComboboxStoreEvents.RequestedOpen({ reason })),
-      RequestedCloseCombobox: ({ reason }) => {
-        if (reason === "focus-out" && $.props.autoSelectOnBlur === true && $.model.highlighted !== null) {
-          const value = $.model.highlighted
-          const before = valuesOfProp($.props.value)
-          const selection = $.props.multiple === true
-            ? (before.includes(value) ? before.filter((v) => v !== value) : [...before, value])
-            : value
-          return $.emit(ComboboxStoreEvents.Picked({ value }))
-            .emit(ComboboxStoreEvents.RequestedValue({ value: selection, reason: "item-press" }))
-            .emit(ComboboxStoreEvents.RequestedClose({ reason }))
-        }
-        return reason === "item-press" && $.props.closeOnOptionSubmit !== true
+  init: () => ({ index: -1, highlighted: null, seen: null, keyOpened: false, asked: null, resetPending: false, focusToken: 0 }),
+  update: ($, message) => {
+    const props = $.props
+    const options = props.options
+    const loop = props.loop !== false
+    const values = valuesOfProp(props.value)
+    const askOpen = (step: StoreStep, reason: string): StoreStep =>
+      props.open || step.model.asked === "open"
+        ? step
+        : step.evolve({ asked: "open" }).emit(ComboboxStoreEvents.RequestedOpen({ reason }))
+    const askClose = (step: StoreStep, reason: string): StoreStep =>
+      !props.open || step.model.asked === "close"
+        ? step
+        : step.evolve({ asked: "close" }).emit(ComboboxStoreEvents.RequestedClose({ reason }))
+    const scrolled = (step: StoreStep, model: StoreModel): StoreStep => step.evolve(model)
+    const submit = (step: StoreStep, value: string): StoreStep => {
+      const option = options.find((o) => o.value === value)
+      if (option === undefined || option.disabled === true || props.readOnly === true || props.disabled === true) return step
+      const selection = props.multiple === true
+        ? (values.includes(value) ? values.filter((v) => v !== value) : [...values, value])
+        : value
+      let next = step.emit(ComboboxStoreEvents.Picked({ value }))
+      if (props.submitOnly?.includes(value) === true) return next
+      if (props.clearSearchOnSubmit === true && props.inputValue !== "") {
+        next = next.emit(ComboboxStoreEvents.RequestedSearch({ search: "", reason: "item-press" }))
+      }
+      next = next.emit(ComboboxStoreEvents.RequestedValue({ value: selection, reason: "item-press" }))
+      if (props.multiple === true && values.includes(value)) next = next.emit(ComboboxStoreEvents.Unpicked({ value }))
+      if (props.resetOnSubmit === true) next = next.evolve(resetOption(next.model))
+      if (props.closeOnOptionSubmit === true) next = askClose(next, "item-press")
+      return props.clearSearchAfterSubmit === true && props.inputValue !== ""
+        ? next.emit(ComboboxStoreEvents.RequestedSearch({ search: "", reason: "item-press" }))
+        : next
+    }
+    return ComboboxStoreMessage.match(message, {
+      // The kit's requests: its arrows, Enter, Space and item presses land on
+      // the stand-in or are the store's; Escape on a closed combobox clears
+      // nothing in Mantine; its text changes besides typing are its own.
+      RequestedOpenCombobox: ({ reason }) =>
+        reason === "list-navigation" || (reason === "input-change" && props.openOnChange === false) ? $.model : askOpen($, reason),
+      RequestedCloseCombobox: ({ reason }) =>
+        // Clearing the text never closes a Mantine combobox (the kit's, with `openOnInputClick: false`).
+        reason === "item-press" || (reason === "focus-out" && props.ignoreFocusOut === true) || reason === "none" ||
+          reason === "input-clear"
           ? $.model
-          : $.emit(ComboboxStoreEvents.RequestedClose({ reason }))
-      },
+          : reason === "escape-key" && props.open && props.escapeFocusesTarget === true
+          ? askClose($.evolve({ focusToken: $.model.focusToken + 1 }), reason)
+          : askClose($, reason),
       PickedCombobox: ({ value, reason }) => {
-        const requested = ComboboxStoreEvents.RequestedValue({ value, reason })
-        if (reason === "clear-press") return $.emit(requested).emit(ComboboxStoreEvents.Cleared())
-        if (reason !== "item-press") return $.emit(requested)
-        if (typeof value === "string") return $.emit(ComboboxStoreEvents.Picked({ value })).emit(requested)
-        const before = valuesOfProp($.props.value)
-        const next = value ?? []
-        const toggled = next.find((v) => !before.includes(v)) ?? before.find((v) => !next.includes(v))
-        return toggled === undefined ? $.emit(requested) : $.emit(ComboboxStoreEvents.Picked({ value: toggled })).emit(requested)
+        if (reason === "item-press" || reason === "escape-key" || reason === "input-clear") return $.model
+        const requested = $.emit(ComboboxStoreEvents.RequestedValue({ value, reason }))
+        return reason === "clear-press" ? requested.emit(ComboboxStoreEvents.Cleared()) : requested
       },
       RequestedInputValueCombobox: ({ inputValue, reason }) => {
         if (reason === "clear-press") {
           // The kit asks for the value next only when there is one.
           const requested = $.emit(ComboboxStoreEvents.RequestedSearch({ search: inputValue, reason }))
-          return valuesOfProp($.props.value).some((v) => v !== "") ? requested : requested.emit(ComboboxStoreEvents.Cleared())
+          return values.some((v) => v !== "") ? requested : requested.emit(ComboboxStoreEvents.Cleared())
         }
-        return $.props.syncSearch === true || reason === "input-change"
-          ? $.emit(ComboboxStoreEvents.RequestedSearch({ search: inputValue, reason }))
-          : $.model
+        return reason === "input-change" ? $.emit(ComboboxStoreEvents.RequestedSearch({ search: inputValue, reason })) : $.model
       },
-      HighlightedCombobox: ({ value }) => $.evolve({ highlighted: value })
-    }),
-  parts: (p) => {
-    const { closeOnOptionSubmit: _c, syncSearch: _s, autoSelectOnBlur: _a, ...kitProps } = p.props
+      ChangedCombobox: ({ seen }) => {
+        const before = $.model.seen === null ? null : JSON.parse($.model.seen) as [boolean, string, Array<string>, Array<string>]
+        let model: StoreModel = { ...$.model, seen }
+        const [open, search, drawn, picked] = JSON.parse(seen) as [boolean, string, Array<string>, Array<string>]
+        let step: StoreStep = $
+        // A highlighted option that is no longer drawn loses it.
+        if (model.highlighted !== null && !drawn.includes(model.highlighted)) model = { ...model, highlighted: null }
+        if (before === null || before[1] !== search) {
+          if (props.resetOnSearch === true && before !== null) model = resetOption(model)
+          if ((props.firstOnChange === true && !(model.resetPending && !open)) || (props.firstOnChange === "open" && open)) {
+            model = selectOption(model, options, firstIndex(options))
+          }
+        }
+        // Select's effect on its value runs on mount too, after the one on the search.
+        if (before === null && props.valueSearch !== undefined && props.resetOnSearch === true) model = resetOption(model)
+        if (before !== null && before[0] !== open) {
+          model = { ...model, asked: null }
+          if (open) {
+            model = { ...model, resetPending: false }
+            if (props.keepTargetFocus === true) model = { ...model, focusToken: model.focusToken + 1 }
+            if (!model.keyOpened) {
+              if (props.firstOnOpen === true) model = selectOption(model, options, firstIndex(options))
+              else if (props.activeOnOpen === true) model = { ...model, index: options.findIndex((o) => values.includes(o.value)) }
+            }
+          } else if (props.resetOnClose === true) model = { ...resetOption(model), resetPending: props.deferReset === true }
+          model = { ...model, keyOpened: false }
+        }
+        if (before !== null && JSON.stringify(before[3]) !== JSON.stringify(picked) && props.valueSearch !== undefined) {
+          // Select's search follows its value (Mantine's effect on `value`).
+          if (props.valueSearch !== search) {
+            step = step.emit(ComboboxStoreEvents.RequestedSearch({ search: props.valueSearch, reason: "none" }))
+          }
+          if (props.resetOnSearch === true) model = resetOption(model)
+        }
+        return step.evolve(model)
+      },
+      PressedTargetKey: ({ key }) => {
+        if (!handledKey(props, $.model, key)) return $.model
+        switch (key) {
+          case "ArrowDown":
+          case "ArrowUp": {
+            if (!props.open) {
+              const opened = askOpen($, "keyboard")
+              return scrolled(opened, { ...selectActiveOption(opened.model, options, values), keyOpened: true })
+            }
+            const index = key === "ArrowDown"
+              ? nextIndex($.model.index, options, loop)
+              : previousIndex($.model.index, options, loop)
+            return scrolled($, selectOption($.model, options, index))
+          }
+          case "Enter": {
+            if (props.open && $.model.index !== -1) {
+              const option = options[$.model.index]
+              return option === undefined ? $.model : submit($, option.value)
+            }
+            return askOpen($, "keyboard")
+          }
+          case " ":
+            return props.open ? askClose($, "keyboard") : askOpen($, "keyboard")
+          case "Escape":
+            return askClose($, "escape-key")
+          default: {
+            const to = props.moveOnKey?.to[options[$.model.index]?.value ?? ""]
+            const index = to === undefined ? -1 : options.findIndex((option) => option.value === to)
+            return index === -1 ? $.model : scrolled($, selectOption($.model, options, index))
+          }
+        }
+      },
+      FocusedTarget: () => props.openOnFocus === true && props.readOnly !== true && props.disabled !== true ? askOpen($, "focus") : $.model,
+      BlurredTarget: () => {
+        let step: StoreStep = $
+        if (props.autoSelectOnBlur === true && $.model.index !== -1) {
+          const option = options[$.model.index]
+          if (option !== undefined) step = submit(step, option.value)
+        }
+        if (props.closeOnBlur === true) step = askClose(step, "focus-out")
+        if (props.blurSearch !== undefined && props.blurSearch !== props.inputValue) {
+          step = step.emit(ComboboxStoreEvents.RequestedSearch({ search: props.blurSearch, reason: "focus-out" }))
+        }
+        return step
+      },
+      ClickedOption: ({ value }) => submit($, value),
+      ClickedClear: () => {
+        if (props.readOnly === true || props.disabled === true) return $.model
+        const value = (step: StoreStep) =>
+          step.emit(ComboboxStoreEvents.RequestedValue({ value: props.multiple === true ? [] : null, reason: "clear-press" }))
+        const search = (step: StoreStep) =>
+          props.inputValue === "" ? step : step.emit(ComboboxStoreEvents.RequestedSearch({ search: "", reason: "clear-press" }))
+        if (props.clearFirst === true) {
+          const cleared = search(value($.emit(ComboboxStoreEvents.Cleared())))
+          return props.clearFocuses === true ? cleared.evolve({ focusToken: $.model.focusToken + 1 }) : cleared
+        }
+        const requested = search(value($))
+        return props.clearFocuses === true
+          ? askOpen(requested.evolve({ focusToken: $.model.focusToken + 1 }), "clear-press").emit(ComboboxStoreEvents.Cleared())
+          : requested.emit(ComboboxStoreEvents.Cleared())
+      },
+      HoveredOption: () => props.resetOnHover === true ? $.evolve(resetOption($.model)) : $.model
+    })
+  },
+  subscriptions: ({ props }) => [
+    Subscription.make("changed", seenOf(props), (seen: string) => Stream.make(ComboboxStoreMessage.ChangedCombobox({ seen })))
+  ],
+  parts: (p, model) => {
+    const {
+      options: _o,
+      closeOnOptionSubmit: _c,
+      autoSelectOnBlur: _a,
+      keyboard: _k,
+      buttonKeys: _b,
+      firstOnOpen: _fo,
+      activeOnOpen: _ao,
+      firstOnChange: _fc,
+      resetOnClose: _rc,
+      deferReset: _dr,
+      openOnFocus: _of,
+      resetOnSearch: _rs,
+      resetOnSubmit: _rsu,
+      resetOnHover: _rh,
+      closeOnBlur: _cb,
+      ignoreFocusOut: _ifo,
+      valueSearch: _vs,
+      blurSearch: _bs,
+      spaceToggles: _st,
+      openOnChange: _oc,
+      clearFocuses: _cf2,
+      keepTargetFocus: _ktf,
+      escapeFocusesTarget: _eft,
+      clearSearchOnSubmit: _cs,
+      clearSearchAfterSubmit: _csa,
+      clearFirst: _cf,
+      loop: _l,
+      submitOnly: _so,
+      moveOnKey: _mk,
+      ...kitProps
+    } = p.props
+    const props = p.props
+    const standIn = { value: STAND_IN, label: "" }
+    const target = p.part(["input", "button"], (b) =>
+      b.on("keydown", ({ composing, key }: Html.KeyPayload) =>
+        !composing && handledKey(props, model, key) ? ComboboxStoreMessage.PressedTargetKey({ key }) : undefined, {
+        preventDefault: true
+      })
+        .onMount(FocusComboboxTarget({ token: model.focusToken, triggerOnly: props.inputInPopup === true }))
+        .on("focus", () => props.openOnFocus === true && !props.open ? ComboboxStoreMessage.FocusedTarget() : undefined)
+        .on("blur", () =>
+          props.closeOnBlur === true || props.autoSelectOnBlur === true || props.blurSearch !== undefined
+            ? ComboboxStoreMessage.BlurredTarget()
+            : undefined)
+    )
+    const option = p.part("div", (b, value: string, disabled: boolean) => {
+      const reffed = b.onMount(RevealComboboxOption({ highlighted: model.highlighted === value }))
+      const hovered = props.resetOnHover === true ? reffed.on("pointerenter", ComboboxStoreMessage.HoveredOption()) : reffed
+      return disabled ? hovered : hovered.on("click", ComboboxStoreMessage.ClickedOption({ value }))
+    })
+    const listKeys = p.part("input", (b) =>
+      b.on("keydown", ({ composing, key }: Html.KeyPayload) =>
+        !composing && props.open && LIST_KEYS.has(key) && handledKey(props, model, key)
+          ? ComboboxStoreMessage.PressedTargetKey({ key })
+          : undefined, { preventDefault: true }))
+    // The clear button is the store's: Mantine's keeps focus where it is.
+    const clear = p.part("button", (b) => b.on("click", ComboboxStoreMessage.ClickedClear()))
     return p.child(KitCombobox, {
-      props: kitProps,
+      props: {
+        ...kitProps,
+        // The kit walks the stand-in only (see `STAND_IN`); every option is
+        // still one of its items, for its ARIA.
+        items: [standIn, ...kitProps.items],
+        filteredItems: [standIn],
+        limit: 1,
+        autoHighlight: "always" as any,
+        highlightItemOnHover: false
+      },
       onEmit: {
         RequestedOpen: ({ reason }) => ComboboxStoreMessage.RequestedOpenCombobox({ reason }),
         RequestedClose: ({ reason }) => ComboboxStoreMessage.RequestedCloseCombobox({ reason }),
         Picked: ({ value, reason }) => ComboboxStoreMessage.PickedCombobox({ value, reason }),
         RequestedInputValue: ({ inputValue, reason }) =>
           ComboboxStoreMessage.RequestedInputValueCombobox({ inputValue, reason }),
-        Highlighted: ({ value }) => ComboboxStoreMessage.HighlightedCombobox({ value }),
+        Highlighted: () => undefined,
         Settled: () => undefined
       },
-      parts: (kit) => kit
+      parts: (kit) => ({
+        ...kit,
+        highlighted: model.highlighted,
+        clear: <B>({ element }: { readonly element: B }) => clear(element as never) as B,
+        optionId: (value: string) => p.id("option", value),
+        activeDescendant: props.open && model.highlighted !== null ? p.id("option", model.highlighted) : undefined,
+        target,
+        option,
+        listKeys
+      })
     })
   }
 })
@@ -752,6 +1210,7 @@ export const Combobox = <Msg>(h: Html.H<Msg>, options: ComboboxOptions<Msg>) => 
     duration,
     exitDuration: transitionProps.exitDuration ?? duration,
     transition: transitionProps.transition ?? "fade",
+    respectReducedMotion: theme.respectReducedMotion === true,
     keepMounted: transitionProps.keepMounted ?? props.keepMounted !== false,
     keepMountedMode: transitionProps.keepMountedMode ?? props.keepMountedMode ?? "display-none",
     onEntered: transitionProps.onEntered ?? props.onEnterTransitionEnd,
@@ -778,12 +1237,36 @@ export const Combobox = <Msg>(h: Html.H<Msg>, options: ComboboxOptions<Msg>) => 
           open,
           inputValue: props.search ?? "",
           items,
-          filteredItems: items,
+          options: items.map((item) => item.disabled === true ? { value: item.value, disabled: true } : { value: item.value }),
           value: multiple ? values : values[0] ?? null,
           multiple,
-          autoHighlight: props.selectFirstOptionOnDropdownOpen === true ? "always" as any : props.selectFirstOptionOnChange === true,
-          highlightItemOnHover: props.resetSelectionOnOptionHover === true,
-          loopFocus: props.loop !== false,
+          firstOnOpen: props.selectFirstOptionOnDropdownOpen === true,
+          firstOnChange: props.selectFirstOptionOnChange === "open" ? "open" : props.selectFirstOptionOnChange === true,
+          resetOnHover: props.resetSelectionOnOptionHover === true,
+          loop: props.loop !== false,
+          ...(props.submitOnly === undefined ? {} : { submitOnly: props.submitOnly }),
+          ...(props.moveOnKey === undefined ? {} : { moveOnKey: props.moveOnKey }),
+          keyboard: props.withKeyboardNavigation !== false,
+          buttonKeys: props.targetKeys === "button",
+          activeOnOpen: props.activeOnOpen === true,
+          resetOnClose: props.resetOnClose === true,
+          deferReset: props.deferReset === true,
+          openOnFocus: props.openOnFocus === true,
+          resetOnSearch: props.resetOnSearch === true,
+          resetOnSubmit: props.resetOnSubmit === true,
+          closeOnBlur: props.closeOnBlur === true,
+          ignoreFocusOut: props.closeOnBlur === true || props.closeOnBlur === "caller",
+          ...(props.valueSearch === undefined ? {} : { valueSearch: props.valueSearch }),
+          ...(props.blurSearch === undefined ? {} : { blurSearch: props.blurSearch }),
+          spaceToggles: props.spaceToggles === true,
+          openOnChange: props.openOnChange !== false,
+          clearFocuses: props.clearFocuses === true,
+          keepTargetFocus: button && props.focusSearchOnOpen !== true,
+          escapeFocusesTarget: button,
+          finalFocus: props.returnFocus === true,
+          clearSearchOnSubmit: props.clearSearchOnSubmit === true,
+          clearSearchAfterSubmit: props.clearSearchAfterSubmit === true,
+          clearFirst: props.clearFirst === true,
           openOnInputClick: props.openOnInputClick === true,
           inputInPopup: button,
           disabled,
@@ -797,7 +1280,6 @@ export const Combobox = <Msg>(h: Html.H<Msg>, options: ComboboxOptions<Msg>) => 
           positionMethod: props.floatingStrategy === "fixed" ? "fixed" : "absolute",
           ...(props.withinPortal === false ? { topLayer: false } : {}),
           closeOnOptionSubmit: props.closeOnOptionSubmit === true,
-          syncSearch: props.syncSearch === true,
           autoSelectOnBlur: props.autoSelectOnBlur === true
         },
         onEmit: {
@@ -806,7 +1288,8 @@ export const Combobox = <Msg>(h: Html.H<Msg>, options: ComboboxOptions<Msg>) => 
           Picked: ({ value }) => props.onOptionSubmit?.(value),
           RequestedValue: ({ value, reason }) => props.onValueChange?.(value, reason),
           RequestedSearch: ({ search }) => props.onSearchChange?.(search),
-          Cleared: () => props.onClear
+          Cleared: () => props.onClear,
+          Unpicked: ({ value }) => props.onOptionRemove?.(value)
         },
         view: (parts) => {
           const kit = parts as unknown as KitComboboxParts
@@ -850,11 +1333,25 @@ const targetAttrs = <Msg>(combobox: ComboboxContext<Msg>, options: ComboboxTarge
   options.withAriaAttributes === false
     ? {}
     : {
+      "aria-activedescendant": combobox.kit.activeDescendant,
       "aria-haspopup": "listbox",
       autocomplete: options.autoComplete ?? "off",
       "data-expanded": combobox.opened ? "true" : undefined,
       "data-mantine-stop-propagation": combobox.opened ? "true" : undefined
     }
+
+/**
+ * With `toggleOnInputClick`, a primary press closes an open dropdown. On the
+ * caller's layer: the kit's own press handler (which only opens) still runs.
+ * Only the innermost element with a handler gets an event, so the field and
+ * the box around it (a `ComboboxDropdownTarget`) each need it.
+ */
+const closingOnPress = <Msg, B>(combobox: ComboboxContext<Msg>, element: B): B => {
+  const close = combobox.closeOnTargetPress
+  return close === undefined
+    ? element
+    : (element as any).on("mousedown", ({ button }: { readonly button: number }) => (button === 0 ? close : undefined))
+}
 
 /**
  * Mantine's `ComboboxTarget`: the kit's combobox on the target's field (an
@@ -867,12 +1364,8 @@ export const ComboboxTarget = <Msg, B extends { attrs(attributes: any): any }>(
   element: B,
   options: ComboboxTargetOptions = {}
 ): B => {
-  const close = combobox.closeOnTargetPress
-  // On the caller's layer: the kit's own press handler (which only opens) still runs.
-  const pressed = close === undefined || combobox.targetType === "button"
-    ? element
-    : (element as any).on("mousedown", ({ button }: { readonly button: number }) => (button === 0 ? close : undefined))
-  const applied = combobox.targetType === "button" ? combobox.kit.trigger(pressed) : combobox.kit.input(pressed)
+  const pressed = combobox.targetType === "button" ? element : closingOnPress(combobox, element)
+  const applied = combobox.kit.target(combobox.targetType === "button" ? combobox.kit.trigger(pressed) : combobox.kit.input(pressed))
   return (applied as any).attrs(targetAttrs(combobox, options)) as B
 }
 
@@ -885,11 +1378,16 @@ export const ComboboxEventsTarget = <Msg, B extends { attrs(attributes: any): an
   combobox: ComboboxContext<Msg>,
   element: B,
   options: ComboboxTargetOptions = {}
-): B => (combobox.kit.input(element) as any).attrs(targetAttrs(combobox, options)) as B
+): B => (combobox.kit.target(combobox.kit.input(closingOnPress(combobox, element))) as any).attrs(targetAttrs(combobox, options)) as B
 
-/** Mantine's `ComboboxDropdownTarget`: the element the dropdown is placed against (the kit's input group). */
+/**
+ * Mantine's `ComboboxDropdownTarget`: the element the dropdown is placed
+ * against (the kit's input group). With `toggleOnInputClick`, a press on it
+ * closes an open dropdown, as the `PillsInput` box's
+ * `toggleDropdown` in Mantine's MultiSelect.
+ */
 export const ComboboxDropdownTarget = <Msg, B>(combobox: ComboboxContext<Msg>, element: B): B =>
-  combobox.kit.inputGroup(element)
+  combobox.kit.inputGroup(closingOnPress(combobox, element))
 
 export interface ComboboxPartOptions extends BoxProps {
   readonly className?: string | undefined
@@ -998,7 +1496,7 @@ export const ComboboxOption = <Msg>(combobox: ComboboxContext<Msg>, options: Com
     theme: combobox.theme,
     attrs: { "aria-disabled": disabled ? "true" : undefined, value, ...attrs }
   })
-  return kit.item({ element, value })
+  return (kit.option(kit.item({ element, value }), value, disabled === true) as typeof element).attr("id", kit.optionId(value))
 }
 
 export interface ComboboxGroupOptions<Msg> extends ComboboxPartOptions {
@@ -1028,14 +1526,14 @@ export const ComboboxGroup = <Msg>(combobox: ComboboxContext<Msg>, options: Comb
   )
 }
 
-/** Mantine's `ComboboxEmpty`: the kit's empty message. `.children(...)` lands in it. */
+/** Mantine's `ComboboxEmpty`: the empty message. `.children(...)` lands in it. */
 export const ComboboxEmpty = <Msg>(combobox: ComboboxContext<Msg>, options: ComboboxPartOptions = {}) => {
   const { attrs, className: _c, style: _s, classNames: _cn, styles: _st, ...box } = options
-  return combobox.kit.empty(applyBox(combobox.h.div, partStyles(combobox, "empty", options), {
+  return applyBox(combobox.h.div, partStyles(combobox, "empty", options), {
     box,
     theme: combobox.theme,
     attrs
-  }))
+  })
 }
 
 const plainPart = <Msg>(combobox: ComboboxContext<Msg>, selector: "header" | "footer", options: ComboboxPartOptions) => {
@@ -1080,7 +1578,7 @@ export const ComboboxSearch = <Msg>(combobox: ComboboxContext<Msg>, options: Com
     withAria: true,
     withErrorStyles: true
   } as Partial<typeof rest>, { ...rest, theme: combobox.theme } as typeof rest & ThemeProps)
-  const field = (kit.input(h.input) as any).attrs(targetAttrs(combobox, { withAriaAttributes }))
+  const field = (kit.target(kit.input(h.input)) as any).attrs(targetAttrs(combobox, { withAriaAttributes }))
   return renderInputFrame(h, field, {
     ...frame,
     theme: combobox.theme,

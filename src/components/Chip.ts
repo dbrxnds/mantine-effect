@@ -216,8 +216,13 @@ export const chipGroup = <Msg>(options: ChipGroupOptions<Msg>): ChipGroupState<M
   }
 }
 
-/** Mantine's `Chip.Group`: no element of its own; returns its children. */
-export const ChipGroup = <Msg>(_h: Html.H<Msg>, options: ChipGroupOptions<Msg>): View.Input<Msg> => {
+/**
+ * Mantine's `Chip.Group`: no element of its own; returns its children. Its
+ * `h` is unused; it takes one so `createMantine` binds its theme (its
+ * `defaultProps`) as for every view function.
+ */
+export const ChipGroup = <Msg>(h: Html.H<Msg>, options: ChipGroupOptions<Msg>): View.Input<Msg> => {
+  void h
   const props = useProps("ChipGroup", null, options as ChipGroupOptions<Msg> & ThemeProps)
   return props.children?.(chipGroup(props)) ?? null
 }

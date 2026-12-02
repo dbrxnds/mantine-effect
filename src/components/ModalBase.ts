@@ -54,8 +54,7 @@
  *   `data-open`/`data-closed`/`data-nested*`, `role="presentation"` on the
  *   overlay and inner wrapper, and `--nested-dialogs` on the content.
  */
-import type { View } from "@effect/ui"
-import { UiSchema } from "@effect/ui"
+import { UiSchema, View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Dialog } from "@effect/ui-kit"
 import { Schema } from "effect"
@@ -178,6 +177,8 @@ export interface ModalBaseContext<Msg> {
   readonly content: TransitionState
   /** Not the stack's current modal: the content is `data-hidden`. */
   readonly hidden: boolean
+  /** Mantine's `FocusTrap` is active: it focuses a `[data-autofocus]` element first. */
+  readonly trapFocus: boolean
 }
 
 const present = (input: unknown): boolean => input !== undefined && input !== null && input !== false
@@ -277,7 +278,29 @@ export const modalBaseContent = <Msg>(
     applyBox(ctx.h.div, paper, { mod: [ctx.contentMod, { hidden: ctx.hidden }, options.mod], theme: ctx.theme })
       .attrs({ "aria-describedby": `${ctx.baseId}-body` })
   )
-  return popup.forward((node) => ctx.dialog.viewport(applyBox(ctx.h.div, inner, { theme: ctx.theme })).children(node))
+  return popup.forward((node) =>
+    ctx.dialog.viewport(applyBox(ctx.h.div, inner, { theme: ctx.theme })).children(
+      ctx.trapFocus ? markAutofocus(View.build(node, [])) : node
+    )
+  )
+}
+
+/**
+ * Mantine's `FocusTrap` focuses a `[data-autofocus]` element first; the
+ * kit's dialog looks for `[autofocus]`: the elements the content draws with
+ * `data-autofocus` get `autofocus` too (not those inside a child component,
+ * which the view doesn't hold).
+ */
+const markAutofocus = <N extends View.Node<any, any>>(node: N): N => {
+  if (node._tag !== "Element") return node
+  const element = node as unknown as View.Element<any, any>
+  const marked = element.attrs["data-autofocus"] !== undefined && element.attrs["data-autofocus"] !== "false" &&
+    element.attrs.autofocus === undefined
+  return {
+    ...element,
+    attrs: marked ? { ...element.attrs, autofocus: "" } : element.attrs,
+    children: element.children.map(markAutofocus)
+  } as unknown as N
 }
 
 /** `ModalBaseHeader`: a `<header>`. */
@@ -455,6 +478,7 @@ export const modalBase = <Msg>(
       key: `${key}overlay`,
       mounted: overlayMounted,
       ...overlayTransition,
+      respectReducedMotion: props.theme.respectReducedMotion === true,
       transition: "fade",
       duration: overlayTransition.duration ?? 200,
       keepMounted: props.keepMounted,
@@ -464,6 +488,7 @@ export const modalBase = <Msg>(
           key: `${key}content`,
           mounted: props.opened,
           ...contentTransition,
+          respectReducedMotion: props.theme.respectReducedMotion === true,
           transition: contentTransition.transition ?? config.transition,
           duration: contentTransition.duration ?? 250,
           keepMounted: props.keepMounted,
@@ -478,7 +503,10 @@ export const modalBase = <Msg>(
                 modal: trapFocus ? (lockScroll ? true : "trap-focus") : false,
                 disablePointerDismissal: !closeOnClickOutside,
                 keepMounted: true,
-                finalFocus: props.returnFocus !== false,
+                // Mantine's FocusTrap moves focus in only while it traps it, and
+                // `useFocusReturn` gives it back only then (`trapFocus && returnFocus`).
+                initialFocus: trapFocus,
+                finalFocus: trapFocus && props.returnFocus !== false,
                 holdExit: content.hold || overlay.hold,
                 nested: inStack ? false : undefined
               } as any,
@@ -511,7 +539,8 @@ export const modalBase = <Msg>(
                   scrollAreaComponent: props.scrollAreaComponent,
                   overlay,
                   content,
-                  hidden: inStack && props.opened && !current
+                  hidden: inStack && props.opened && !current,
+                  trapFocus
                 }
                 const root = applyBox(h.div, { ...config.root, style: definedStyle(rootStyle) }, {
                   size: config.size,

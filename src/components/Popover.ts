@@ -62,12 +62,19 @@
  *   `data-anchor-hidden`. Outside presses are the kit's
  *   (`clickOutsideEvents`/`clickOutsideCapture` don't exist), and the kit
  *   writes its own ids and ARIA on the dropdown (`withRoles: false` can't
- *   remove them).
+ *   remove them). Escape is the kit's too: its dismissal stack hears it on
+ *   the document and closes the topmost layer wherever focus is, where
+ *   Mantine hears it only inside the dropdown (`onKeyDownCapture`).
+ *
+ * Focus around the kit's, as Mantine's dropdown does (`TrackDropdownFocus`):
+ * with `trapFocus`, the first `[data-autofocus]` element takes the initial
+ * focus, and Escape inside the dropdown gives focus back to the element
+ * focused when it opened, whatever `returnFocus` says.
  */
-import { Command, Mount, Subscription, UiSchema, View } from "@effect/ui"
+import { Command, Component, Mount, Subscription, UiSchema, View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Dismissal, Popover as KitPopover, Positioning } from "@effect/ui-kit"
-import { Duration, Effect, Schema, Stream } from "effect"
+import { Duration, Effect, Queue, Schema, Stream } from "effect"
 import { PopoverClasses } from "../core/classes.ts"
 import {
   applyBox,
@@ -313,6 +320,8 @@ export const withTransition = <Msg, V>(
     readonly mounted: boolean
     readonly duration: number
     readonly transition: MantineTransition | (string & {})
+    /** `theme.respectReducedMotion`: no animation while the user prefers reduced motion (Mantine's `useTransition`). */
+    readonly respectReducedMotion?: boolean | undefined
     readonly view: (state: TransitionState) => V
   }
 ): V => {
@@ -329,7 +338,8 @@ export const withTransition = <Msg, V>(
       ...(config.enterDelay === undefined ? {} : { enterDelay: config.enterDelay }),
       ...(config.exitDelay === undefined ? {} : { exitDelay: config.exitDelay }),
       keepMounted: config.keepMounted === true,
-      ...(config.keepMountedMode === undefined ? {} : { keepMountedMode: config.keepMountedMode })
+      ...(config.keepMountedMode === undefined ? {} : { keepMountedMode: config.keepMountedMode }),
+      ...(config.respectReducedMotion === true ? { respectReducedMotion: true } : {})
     },
     onEmit: {
       StartedEnter: () => config.onEnter,
@@ -583,6 +593,8 @@ export const FloatingHoverProps = Schema.Struct({
   keepMounted: Schema.optional(Schema.Boolean),
   /** The duration while another member of a delay group takes over (Tooltip's 10ms). */
   groupPhaseDuration: Schema.optional(Schema.Number),
+  /** `theme.respectReducedMotion`: no animation while the user prefers reduced motion. */
+  respectReducedMotion: Schema.optional(Schema.Boolean),
   ...Positioning.PositionerFields
 })
 export type FloatingHoverProps = typeof FloatingHoverProps.Type
@@ -675,6 +687,33 @@ export const TrackFloating = Mount.makeStream(
     )
     return Stream.merge(placed, dismissed)
   }
+)
+
+/**
+ * Floating UI's `useHover` on a target named by id, outside the view
+ * (Mantine's Tooltip `target`): the listeners it adds to the reference
+ * element itself, `mouseenter` and `mouseleave`.
+ */
+export const TrackTargetHover = Mount.makeStream(
+  "TrackTargetHover",
+  { args: Schema.Struct({ targetId: Schema.String }) },
+  (node: HTMLElement, args) =>
+    Stream.callback<"entered" | "left">((queue) =>
+      Effect.gen(function*() {
+        const target = node.ownerDocument.getElementById(args.targetId)
+        if (target === null) return
+        const entered = () => Queue.offerUnsafe(queue, "entered")
+        const left = () => Queue.offerUnsafe(queue, "left")
+        target.addEventListener("mouseenter", entered)
+        target.addEventListener("mouseleave", left)
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            target.removeEventListener("mouseenter", entered)
+            target.removeEventListener("mouseleave", left)
+          })
+        )
+      })
+    )
 )
 
 type FloatingHoverUpdate = {
@@ -819,7 +858,8 @@ export const FloatingHover = Html.component({
         timingFunction: props.timingFunction ?? "ease",
         ...(props.enterDelay === undefined ? {} : { enterDelay: props.enterDelay }),
         ...(props.exitDelay === undefined ? {} : { exitDelay: props.exitDelay }),
-        keepMounted: props.keepMounted === true
+        keepMounted: props.keepMounted === true,
+        ...(props.respectReducedMotion === true ? { respectReducedMotion: true } : {})
       },
       onEmit: {
         StartedEnter: () => FloatingHoverMessage.StartedEnterTransition(),
@@ -871,6 +911,17 @@ export const FloatingHover = Html.component({
             ? out.on("pointermove", ({ x, y }: Html.PointerPayload) => FloatingHoverMessage.MovedOverTarget({ x, y }))
             : out
         })
+        const externalTarget = p.part((b: any) =>
+          b.onMount(
+            TrackTargetHover({ targetId }).pipe(
+              Mount.map((report: "entered" | "left") =>
+                report === "entered"
+                  ? FloatingHoverMessage.EnteredTarget({ pointerType: "mouse", x: 0, y: 0 })
+                  : FloatingHoverMessage.LeftTarget({ pointerType: "mouse" })
+              )
+            )
+          )
+        )
         const floating = p.part((b: any) =>
           b
             .attrs({ tabindex: "-1", "data-floating-ui-focusable": "" })
@@ -916,6 +967,7 @@ export const FloatingHover = Html.component({
           arrowId,
           floatingId: `${props.id}-dropdown`,
           target: target as unknown as <B>(element: B) => B,
+          externalTarget: externalTarget as unknown as <B>(element: B) => B,
           floating: floating as unknown as <B>(element: B) => B,
           positioner: positioner as unknown as <B>(element: B) => B
         }
@@ -937,6 +989,8 @@ export interface FloatingHoverParts {
   readonly arrowId: string
   readonly floatingId: string
   readonly target: <B>(element: B) => B
+  /** On an element of the view, while the target is an element elsewhere (`targetId`): hovering that element. */
+  readonly externalTarget: <B>(element: B) => B
   readonly floating: <B>(element: B) => B
   readonly positioner: <B>(element: B) => B
 }
@@ -1141,6 +1195,96 @@ export const ContextPoint = Html.component({
   }
 })
 
+/**
+ * What Mantine's `PopoverDropdown` does with focus around the kit's:
+ *
+ * - its `FocusTrap` gives the initial focus to the first `[data-autofocus]`
+ *   element; the kit's initial focus looks for `[autofocus]`, so with
+ *   `autofocus` the first `[data-autofocus]` in the dropdown gets `autofocus`
+ *   as the dropdown opens;
+ * - Escape inside the dropdown (`closeOnEscape`) gives focus back to the
+ *   element focused when it opened, whatever `returnFocus` says (Mantine's
+ *   `closeOnEscape(…, { onTrigger: returnFocus })`);
+ * - Menu's items cancel `mousedown`, and its `returnFocus` is Mantine's
+ *   `useFocusReturn` (the kit's `finalFocus` would focus the target after a
+ *   menu that hovering opened, where Mantine leaves focus on the page).
+ *
+ * Mounted on the root's `display: contents` element, around the dropdown,
+ * while it's open (Popover, Menu).
+ */
+export const TrackDropdownFocus = Mount.make(
+  "TrackDropdownFocus",
+  {
+    args: {
+      /** Finds the dropdown inside the mount's element (its first match). */
+      dropdownSelector: Schema.String,
+      closeOnEscape: Schema.Boolean,
+      /** Mirror `data-autofocus` to `autofocus` (a Popover's `trapFocus`). */
+      autofocus: Schema.Boolean,
+      /**
+       * Cancels `mousedown` on these elements, so a press doesn't focus them
+       * (Mantine's menu items: `onMouseDown: preventDefault`).
+       */
+      unfocusableSelector: Schema.NullOr(Schema.String),
+      /**
+       * Where Escape sends focus when the kit had already moved it into the
+       * dropdown as it opened (Menu: the trigger).
+       */
+      returnSelector: Schema.NullOr(Schema.String),
+      /**
+       * Mantine's `useFocusReturn`, for a dropdown whose kit leaves focus
+       * alone (Menu): 10ms after it closes, focus goes back to the element
+       * focused when it opened, if it's on the body or where it was at close.
+       */
+      returnFocus: Schema.Boolean
+    }
+  },
+  (node: HTMLElement, args, changes) =>
+    Effect.gen(function*() {
+      let current = args
+      const dropdown = () => node.querySelector(current.dropdownSelector)
+      // Mounted as the dropdown opens: what had focus then.
+      const focused = node.ownerDocument.activeElement as HTMLElement | null
+      const lastActive = focused !== null && (dropdown()?.contains(focused) ?? false) && current.returnSelector !== null
+        ? node.querySelector<HTMLElement>(current.returnSelector)
+        : focused
+      const marked = current.autofocus ? dropdown()?.querySelector("[data-autofocus]") : undefined
+      if (marked && !marked.hasAttribute("autofocus")) marked.setAttribute("autofocus", "")
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== "Escape" || !current.closeOnEscape) return
+        const target = event.target as Node | null
+        if (target === null || !(dropdown()?.contains(target) ?? false)) return
+        if (lastActive !== null && lastActive.isConnected && typeof lastActive.focus === "function") {
+          lastActive.focus({ preventScroll: true })
+        }
+      }
+      const onMouseDown = (event: MouseEvent) => {
+        const target = event.target as Element | null
+        if (current.unfocusableSelector !== null && target?.closest?.(current.unfocusableSelector)) event.preventDefault()
+      }
+      node.addEventListener("keydown", onKeyDown, true)
+      node.addEventListener("mousedown", onMouseDown)
+      // `changes` starts with the current args.
+      yield* Stream.runForEach(changes, (next) => Effect.sync(() => (current = next))).pipe(
+        Effect.andThen(Effect.never),
+        Effect.ensuring(Effect.sync(() => {
+          node.removeEventListener("keydown", onKeyDown, true)
+          node.removeEventListener("mousedown", onMouseDown)
+          if (!current.returnFocus || lastActive === null) return
+          const document = node.ownerDocument
+          const atClose = document.activeElement
+          setTimeout(() => {
+            const now = document.activeElement
+            if ((now === null || now === document.body || now === atClose) && lastActive.isConnected) {
+              lastActive.focus({ preventScroll: true })
+            }
+          }, 10)
+        }))
+      )
+      return Component.noop
+    })
+)
+
 /** Resolves Mantine's props and draws the kit `Popover` inside the transition. */
 export const popoverRoot = <Msg>(
   h: Html.H<Msg>,
@@ -1271,6 +1415,7 @@ export const popoverRoot = <Msg>(
             key: `${key}overlay`,
             mounted: opened,
             ...overlayTransition,
+            respectReducedMotion: props.theme.respectReducedMotion === true,
             transition: "fade",
             duration: transitionProps.duration ?? 250,
             exitDuration: transitionProps.exitDuration ?? transitionProps.duration ?? 250,
@@ -1287,7 +1432,18 @@ export const popoverRoot = <Msg>(
             }
           })
           : undefined
-        return h.div.style({ display: "contents" }).children(
+        const root = h.div.style({ display: "contents" })
+        return (opened
+          ? root.onMount(TrackDropdownFocus({
+            dropdownSelector: `[id="${dropdownId}"]`,
+            closeOnEscape: props.closeOnEscape !== false,
+            autofocus: props.trapFocus === true,
+            unfocusableSelector: null,
+            returnSelector: null,
+            // The kit's `finalFocus` returns it.
+            returnFocus: false
+          }))
+          : root).children(
           props.children(ctx),
           overlay,
           ...watchers(kit.side, kit.align)
@@ -1300,6 +1456,7 @@ export const popoverRoot = <Msg>(
         key: `${key}dropdown`,
         mounted: opened,
         ...transitionProps,
+        respectReducedMotion: props.theme.respectReducedMotion === true,
         transition: transitionProps.transition || "fade",
         duration: dropdownDuration,
         exitDuration: typeof transitionProps.exitDuration === "number" ? transitionProps.exitDuration : dropdownDuration,

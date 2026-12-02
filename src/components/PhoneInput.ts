@@ -17,7 +17,11 @@
  * from the dial code and area codes, strips a typed national prefix
  * (`nationalPrefixBehavior`), and clamps to the country's mask, as
  * Mantine's `handleInputChange`; picking a country rewrites the dial code.
- * `onCountryChange(country)` reports each country change.
+ * `onCountryChange(country)` reports each country change. The country
+ * button toggles the list and focuses its search (the field without
+ * `searchable`); the field walks the open list with the arrows, Enter
+ * picks, Escape closes (in the search, focus returns to the button), and a
+ * pick focuses the field.
  *
  *   PhoneInput(h, { label: "Phone", defaultCountry: "us", value: model.phone,
  *     onChange: (phone) => Msg.UpdatedPhone({ phone }),
@@ -637,7 +641,9 @@ export const PhoneInputControlModel = Schema.Struct({
   ambiguous: Schema.Boolean,
   userDial: Schema.Boolean,
   byCallback: Schema.Boolean,
-  lastEmitted: Schema.NullOr(Schema.String)
+  lastEmitted: Schema.NullOr(Schema.String),
+  /** The dropdown's state as last seen, for its open transitions. */
+  opened: Schema.Boolean
 })
 export type PhoneInputControlModel = typeof PhoneInputControlModel.Type
 
@@ -647,7 +653,8 @@ export const PhoneInputControlMessage = UiSchema.TaggedEnum({
   UpdatedSearch: { search: Schema.String },
   ChangedValue: { value: Schema.String },
   RequestedOpenDropdown: {},
-  RequestedCloseDropdown: {}
+  RequestedCloseDropdown: {},
+  ChangedOpened: { opened: Schema.Boolean }
 })
 
 export type PhoneInputControlMessage = typeof PhoneInputControlMessage.Type
@@ -796,7 +803,8 @@ export const PhoneInputControl = Html.component({
       ambiguous: false,
       userDial: false,
       byCallback: initial.resolvedByCallback,
-      lastEmitted: null
+      lastEmitted: null,
+      opened: props.opened
     }
   },
   update: ($, message) => {
@@ -936,8 +944,18 @@ export const PhoneInputControl = Html.component({
           .run(Command.asNoop(HtmlCommand.Focus.make({ ref: PhoneField })))
       },
       UpdatedSearch: ({ search }) => $.evolve({ search }),
-      RequestedOpenDropdown: () => $.emit(PhoneInputControlEvents.RequestedOpen()),
+      // Mantine's country button is `disabled` when disabled or read-only: nothing opens it.
+      RequestedOpenDropdown: () =>
+        options.disabled === true || options.readOnly === true ? $.model : $.emit(PhoneInputControlEvents.RequestedOpen()),
       RequestedCloseDropdown: () => $.evolve({ search: "" }).emit(PhoneInputControlEvents.RequestedClose()),
+      // Mantine's `onDropdownOpen`: `focusTarget()` without a search, the
+      // field (the search field is focused as the popup opens).
+      ChangedOpened: ({ opened }) => {
+        const step = $.evolve({ opened })
+        return opened && !$.model.opened && options.searchable === false
+          ? step.run(Command.asNoop(HtmlCommand.Focus.make({ ref: PhoneField })))
+          : step
+      },
       ChangedValue: ({ value: next }) => {
         const reset = next !== $.model.lastEmitted
         const base = reset ? { userDial: false, consumed: false, ambiguous: false } : {}
@@ -963,7 +981,8 @@ export const PhoneInputControl = Html.component({
   },
   subscriptions: ({ props }) => [
     props.value !== undefined &&
-    Subscription.make("value", props.value, (value: string) => Stream.make(PhoneInputControlMessage.ChangedValue({ value })))
+    Subscription.make("value", props.value, (value: string) => Stream.make(PhoneInputControlMessage.ChangedValue({ value }))),
+    Subscription.make("opened", props.opened, (opened: boolean) => Stream.make(PhoneInputControlMessage.ChangedOpened({ opened })))
   ],
   view: (h, model) => {
     const config = configOf(h.props)
@@ -1017,11 +1036,15 @@ export const PhoneInputControl = Html.component({
       size,
       readOnly,
       targetType: "button",
+      // Mantine's `onDropdownOpen`: `focusSearchInput()` when searchable, else
+      // `focusTarget()`, the field (`ChangedOpened`); never the button.
+      focusSearchOnOpen: true,
       items,
       value: selected?.iso2 ?? null,
       search: model.search,
       onSearchChange: (search) => PhoneInputControlMessage.UpdatedSearch({ search }),
-      selectFirstOptionOnChange: true,
+      // Mantine's effect on the search: the first option, while open.
+      selectFirstOptionOnChange: "open",
       onDropdownOpen: PhoneInputControlMessage.RequestedOpenDropdown(),
       onDropdownClose: PhoneInputControlMessage.RequestedCloseDropdown(),
       onOptionSubmit: (iso2) => PhoneInputControlMessage.PickedCountry({ iso2 }),
@@ -1039,7 +1062,8 @@ export const PhoneInputControl = Html.component({
           buttonContent,
           options.withChevron === true && ComboboxChevron(h, { size, theme })
         )
-        let field: any = h.input.ref(PhoneField).value(toDisplayValue(config, formatValue(config, value, selected), selected))
+        // Mantine's `handleInputKeyDown`: the open list's keys from the field.
+        let field: any = combobox.kit.listKeys(h.input).ref(PhoneField).value(toDisplayValue(config, formatValue(config, value, selected), selected))
         if (!disabled && !readOnly) {
           field = field.on("input", ({ value: typed }: { readonly value: string }) =>
             PhoneInputControlMessage.TypedNumber({ value: typed })

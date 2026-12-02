@@ -22,7 +22,9 @@
  *   Mantine's `useMove` plus the container's mouse handlers: it reports the
  *   pointer entering and leaving (the hover label), a press (with the thumb
  *   under it, and where it is for RangeSlider's nearest thumb), each move
- *   (throttled to animation frames, as `useMove`) and the release.
+ *   (throttled to animation frames, as `useMove`), the release and, a task
+ *   later, the end of the scrub (`onChangeEnd`). A press only starts the drag:
+ *   the value comes with the frame it schedules, as in `useMove`.
  * - The keys are Mantine's step rules in `update`; the thumb takes focus
  *   (`HtmlCommand.focus`), as Mantine's `thumb.focus()`.
  * - The value label shows while `labelAlwaysOn`, dragging, the thumb has
@@ -258,9 +260,16 @@ export const SliderPointer = UiSchema.TaggedEnum({
    * when vertical) for RangeSlider's nearest thumb, and the thumb pressed
    * (`-1` for none).
    */
-  PressedTrack: { x: Schema.Number, along: Schema.Number, thumb: Schema.Number },
+  PressedTrack: { x: Schema.Number, along: Schema.Number, thumb: Schema.Number, touch: Schema.optional(Schema.Boolean) },
   MovedPointer: { x: Schema.Number },
-  ReleasedPointer: {},
+  /**
+   * The release (`mouseup`, `touchend`, `touchcancel`); `onTrack` when it
+   * happened on the track container, where RangeSlider's capture handlers
+   * forget the dragged thumb.
+   */
+  ReleasedPointer: { onTrack: Schema.optional(Schema.Boolean) },
+  /** `useMove`'s `onScrubEnd`, a task after the release. */
+  EndedScrub: {},
   EnteredTrack: {},
   LeftTrack: {}
 })
@@ -306,11 +315,14 @@ export const TrackSliderPointer = Mount.makeStream(
           const touch = event.changedTouches[0]
           if (touch) scrub(touch.clientX, touch.clientY)
         }
-        const stop = () => {
+        let ended: ReturnType<typeof setTimeout> | undefined
+        const stop = (event: Event) => {
           if (!sliding) return
           sliding = false
           unbind()
-          offer(SliderPointer.ReleasedPointer())
+          offer(SliderPointer.ReleasedPointer({ onTrack: node.contains(event.target as Node | null) }))
+          // `useMove` calls `onScrubEnd` in a timeout, after a pending frame's move.
+          ended = setTimeout(() => offer(SliderPointer.EndedScrub()), 0)
         }
         const bind = () => {
           document.addEventListener("mousemove", onMouseMove)
@@ -326,7 +338,7 @@ export const TrackSliderPointer = Mount.makeStream(
           document.removeEventListener("touchend", stop)
           document.removeEventListener("touchcancel", stop)
         }
-        const press = (target: EventTarget | null, clientX: number, clientY: number) => {
+        const press = (target: EventTarget | null, clientX: number, clientY: number, touch: boolean) => {
           const rect = node.getBoundingClientRect()
           const thumbs = Array.from(node.querySelectorAll("[role=\"slider\"]"))
           const thumb = thumbs.findIndex((element) => element.contains(target as Node | null))
@@ -337,17 +349,17 @@ export const TrackSliderPointer = Mount.makeStream(
             sliding = true
             bind()
           }
-          offer(SliderPointer.PressedTrack({ x: position(clientX, clientY) ?? 0, along, thumb }))
+          offer(SliderPointer.PressedTrack({ x: position(clientX, clientY) ?? 0, along, thumb, ...(touch ? { touch } : {}) }))
           scrub(clientX, clientY)
         }
         const onMouseDown = (event: MouseEvent) => {
           event.preventDefault()
-          press(event.target, event.clientX, event.clientY)
+          press(event.target, event.clientX, event.clientY, false)
         }
         const onTouchStart = (event: TouchEvent) => {
           if (event.cancelable) event.preventDefault()
           const touch = event.touches[0]
-          if (touch) press(event.target, touch.clientX, touch.clientY)
+          if (touch) press(event.target, touch.clientX, touch.clientY, true)
         }
         const onEnter = () => current.hover && offer(SliderPointer.EnteredTrack())
         const onLeave = () => current.hover && offer(SliderPointer.LeftTrack())
@@ -366,6 +378,7 @@ export const TrackSliderPointer = Mount.makeStream(
               node.removeEventListener("mouseleave", onLeave)
               unbind()
               window?.cancelAnimationFrame(frame)
+              clearTimeout(ended)
             })
         )
         yield* Stream.runForEach(changes, (next) => Effect.sync(() => (current = next))).pipe(Effect.forkScoped)
@@ -412,9 +425,10 @@ export const SliderStateModel = Schema.Struct({
 export type SliderStateModel = typeof SliderStateModel.Type
 
 export const SliderStateMessage = UiSchema.TaggedEnum({
-  PressedTrack: { x: Schema.Number, along: Schema.Number, thumb: Schema.Number },
+  PressedTrack: { x: Schema.Number, along: Schema.Number, thumb: Schema.Number, touch: Schema.optional(Schema.Boolean) },
   MovedPointer: { x: Schema.Number },
-  ReleasedPointer: {},
+  ReleasedPointer: { onTrack: Schema.optional(Schema.Boolean) },
+  EndedScrub: {},
   EnteredTrack: {},
   LeftTrack: {},
   PressedKey: { key: Schema.String },
@@ -436,9 +450,10 @@ const SliderThumbRef = Html.ref("Slider.thumb", "div")
 
 const toMessage = (sample: SliderPointer): SliderStateMessage =>
   SliderPointer.match(sample, {
-    PressedTrack: ({ x, along, thumb }) => SliderStateMessage.PressedTrack({ x, along, thumb }),
+    PressedTrack: ({ _tag: _, ...press }) => SliderStateMessage.PressedTrack(press),
     MovedPointer: ({ x }) => SliderStateMessage.MovedPointer({ x }),
-    ReleasedPointer: () => SliderStateMessage.ReleasedPointer(),
+    ReleasedPointer: ({ onTrack }) => SliderStateMessage.ReleasedPointer(onTrack === undefined ? {} : { onTrack }),
+    EndedScrub: () => SliderStateMessage.EndedScrub(),
     EnteredTrack: () => SliderStateMessage.EnteredTrack(),
     LeftTrack: () => SliderStateMessage.LeftTrack()
   })
@@ -467,19 +482,20 @@ export const SliderState = Html.component({
         .emit(SliderStateEvents.Changed({ value: restricted ? findClosestNumber(clamped, marks) : clamped }))
     }
     return SliderStateMessage.match(message, {
-      PressedTrack: ({ x }) =>
-        handleChange($.evolve({ dragging: true }).run(HtmlCommand.focus(SliderRootRef, silent)), x),
-      MovedPointer: ({ x }) => $.model.dragging ? handleChange($, x) : $.model,
-      ReleasedPointer: () => {
-        const ended = $.evolve({ dragging: false })
-        return p.disabled
-          ? ended
-          : ended.emit(
-            SliderStateEvents.ChangedEnd({
-              value: restricted ? findClosestNumber($.model.scrub, marks) : $.model.scrub
-            })
-          )
-      },
+      // As `useMove`, a press only starts the drag: the value comes with the
+      // frame the press schedules (`MovedPointer`), so it's reported once.
+      // The root's `onMouseDownCapture` focuses it; a touch doesn't.
+      PressedTrack: ({ touch }) =>
+        touch ? $.evolve({ dragging: true }) : $.evolve({ dragging: true }).run(HtmlCommand.focus(SliderRootRef, silent)),
+      // As `useMove`'s frame, a move scheduled before the release still lands.
+      MovedPointer: ({ x }) => handleChange($, x),
+      ReleasedPointer: () => $.evolve({ dragging: false }),
+      EndedScrub: () =>
+        p.disabled ? $.model : $.emit(
+          SliderStateEvents.ChangedEnd({
+            value: restricted ? findClosestNumber($.model.scrub, marks) : $.model.scrub
+          })
+        ),
       EnteredTrack: () => $.evolve({ hovered: true }),
       LeftTrack: () => $.evolve({ hovered: false }),
       FocusedThumb: () => $.evolve({ focused: true }),
@@ -566,9 +582,10 @@ export const RangeSliderStateModel = Schema.Struct({
 export type RangeSliderStateModel = typeof RangeSliderStateModel.Type
 
 export const RangeSliderStateMessage = UiSchema.TaggedEnum({
-  PressedTrack: { x: Schema.Number, along: Schema.Number, thumb: Schema.Number },
+  PressedTrack: { x: Schema.Number, along: Schema.Number, thumb: Schema.Number, touch: Schema.optional(Schema.Boolean) },
   MovedPointer: { x: Schema.Number },
-  ReleasedPointer: {},
+  ReleasedPointer: { onTrack: Schema.optional(Schema.Boolean) },
+  EndedScrub: {},
   EnteredTrack: {},
   LeftTrack: {},
   PressedKey: { key: Schema.String },
@@ -651,9 +668,10 @@ export const moveRangeThumb = (
 
 const toRangeMessage = (sample: SliderPointer): RangeSliderStateMessage =>
   SliderPointer.match(sample, {
-    PressedTrack: ({ x, along, thumb }) => RangeSliderStateMessage.PressedTrack({ x, along, thumb }),
+    PressedTrack: ({ _tag: _, ...press }) => RangeSliderStateMessage.PressedTrack(press),
     MovedPointer: ({ x }) => RangeSliderStateMessage.MovedPointer({ x }),
-    ReleasedPointer: () => RangeSliderStateMessage.ReleasedPointer(),
+    ReleasedPointer: ({ onTrack }) => RangeSliderStateMessage.ReleasedPointer(onTrack === undefined ? {} : { onTrack }),
+    EndedScrub: () => RangeSliderStateMessage.EndedScrub(),
     EnteredTrack: () => RangeSliderStateMessage.EnteredTrack(),
     LeftTrack: () => RangeSliderStateMessage.LeftTrack()
   })
@@ -702,20 +720,22 @@ export const RangeSliderState = Html.component({
       return step.evolve({ scrub: next }).emit(RangeSliderStateEvents.Changed({ value: next }))
     }
     return RangeSliderStateMessage.match(message, {
-      PressedTrack: ({ x, along, thumb }) => {
+      PressedTrack: ({ along, thumb, touch }) => {
         // Mantine's track `mousedown` capture: the nearest thumb by value; a press on a thumb takes that one.
         const changeValue = getChangeValue({ value: along, min: p.min, max: p.max, step: p.step })
         const nearest = Math.abs(p.value[0] - changeValue) > Math.abs(p.value[1] - changeValue) ? 1 : 0
         const thumbIndex = thumb >= 0 ? thumb : p.vertical || !rtl ? nearest : nearest === 1 ? 0 : 1
-        return handleChange(
-          $.evolve({ dragging: true, thumbIndex }).run(HtmlCommand.focus(RangeRootRef, silent)),
-          x,
-          thumbIndex
-        )
+        // The value comes with the frame the press schedules (`MovedPointer`), as `useMove`'s.
+        const pressed = $.evolve({ dragging: true, thumbIndex })
+        // The root's `onMouseDownCapture` focuses it; a touch doesn't.
+        return touch ? pressed : pressed.run(HtmlCommand.focus(RangeRootRef, silent))
       },
-      MovedPointer: ({ x }) => $.model.dragging ? handleChange($, x, $.model.thumbIndex) : $.model,
-      ReleasedPointer: () => {
-        const ended = $.evolve({ dragging: false, thumbIndex: -1, scrub: null })
+      // As `useMove`'s frame, a move scheduled before the release still lands,
+      // unless the release on the track forgot the thumb (Mantine's `onMouseUpCapture`).
+      MovedPointer: ({ x }) => handleChange($, x, $.model.thumbIndex),
+      ReleasedPointer: ({ onTrack }) => $.evolve(onTrack ? { dragging: false, thumbIndex: -1 } : { dragging: false }),
+      EndedScrub: () => {
+        const ended = $.evolve({ scrub: null })
         return p.disabled ? ended : ended.emit(RangeSliderStateEvents.ChangedEnd({ value: base }))
       },
       EnteredTrack: () => $.evolve({ hovered: true }),

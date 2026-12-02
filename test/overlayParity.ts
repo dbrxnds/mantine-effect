@@ -90,6 +90,8 @@ export interface ProjectOptions {
   readonly ignoreWhere?: ((node: NormalNode, attr: string) => boolean) | undefined
   /** Extra kit data attributes to leave out, on both sides. */
   readonly ignoreData?: ReadonlyArray<string> | undefined
+  /** Extra attributes to compare, such as the `aria-*` states a behavior test checks. */
+  readonly keep?: ReadonlyArray<string> | undefined
 }
 
 const kitNode = (node: NormalNode) =>
@@ -97,13 +99,14 @@ const kitNode = (node: NormalNode) =>
   // The kit's visually hidden dismiss button inside a combobox positioner.
   (node.tag === "span" && node.attrs.role === "button" && node.attrs["data-combobox-inside"] !== undefined)
 
-const project = (
+export const project = (
   nodes: ReadonlyArray<NormalNode | string>,
   options: ProjectOptions,
   side: "port" | "mantine"
 ): ReadonlyArray<unknown> => {
   const ignore = new Set(options.ignore ?? [])
   const ignoreData = new Set(options.ignoreData ?? [])
+  const keep = new Set(options.keep ?? [])
   const out: Array<unknown> = []
   for (const node of nodes) {
     if (typeof node === "string") {
@@ -130,7 +133,7 @@ const project = (
       } else if (name.startsWith("data-")) {
         if (!KIT_DATA.has(name) && !ignoreData.has(name)) attrs[name] = value
       } else if (name === "role" && (value === "presentation" || (side === "port" && options.ignoreRoles?.includes(value as string)))) continue
-      else if (KEPT.has(name)) attrs[name] = value
+      else if (KEPT.has(name) || keep.has(name)) attrs[name] = value
     }
     const tags = options.tags
     const tag = side === "mantine"
@@ -141,7 +144,7 @@ const project = (
   return out
 }
 
-const firstDifference = (a: unknown, b: unknown, path: string): string | undefined => {
+export const firstDifference = (a: unknown, b: unknown, path: string): string | undefined => {
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
     return a === b ? undefined : `${path}: port ${JSON.stringify(a)} ≠ mantine ${JSON.stringify(b)}`
   }

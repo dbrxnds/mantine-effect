@@ -62,6 +62,26 @@
  *   `true`) and it owns `tabindex`, `data-highlighted` and the ids. The
  *   target is a `<button>` (the kit's trigger part). `MenuSearch`'s field is
  *   the kit's `input` part (`role="searchbox"`, it owns the highlight).
+ *   `MenuContextMenu`'s element gets the kit's `tabindex="0"` and
+ *   `data-menu-context`, so the keyboard reaches it and opens the menu
+ *   (ContextMenu key, Shift+F10).
+ * - Keyboard and focus are the kit's: a press-opened menu focuses the
+ *   dropdown (Mantine: its focus placeholder), a keyboard-opened one
+ *   highlights the first item, and ArrowUp from no highlight goes to the
+ *   last; the arrows reach disabled items (highlighted, never picked); Tab
+ *   closes the menu and moves on (there's no `trapFocus`); an item picked
+ *   with the menu left open stays highlighted; a typeahead of several
+ *   characters keeps the item it matched; Escape closes the topmost menu
+ *   wherever focus is, a submenu's the whole menu as Mantine's. In
+ *   `MenuSearch`, Home and End move the caret unless an item is highlighted
+ *   and the field is empty. Focus goes back to the target as Mantine's
+ *   `useFocusReturn` does (`TrackDropdownFocus`, 10ms after the close, if
+ *   focus is lost or unmoved), so a hover-opened menu doesn't take it.
+ * - Messages (1): a pick in a submenu asks the root to close before the
+ *   item's message, and also reports the submenu's close; the query's
+ *   clearing after the close is sent only when there's text to clear.
+ *   Mantine's duplicate `onChange` calls (hover menus, submenus) and the
+ *   open reported by a `disabled` menu are its bugs, not copied.
  */
 import type { View } from "@effect/ui"
 import { View as ViewModule } from "@effect/ui"
@@ -98,6 +118,7 @@ import {
   type PopoverWidth,
   toPlacement,
   toPositioning,
+  TrackDropdownFocus,
   type TransitionOverride,
   type TransitionState,
   withTouchStyles,
@@ -297,9 +318,10 @@ const menuRoot = <Msg>(
       checkIcon: options.checkIcon ?? parent.checkIcon
     })
   const getStyles = createStyles<MenuSelector, typeof props & BoxProps>({ name: "Menu", classes: MenuClasses, props })
-  // The dropdown and arrow are Popover's, with the static selector `Menu`.
+  // The dropdown and arrow are Popover's, with the static selector `Menu` (a submenu's Popover keeps
+  // Popover's own: `mantine-Popover-dropdown`).
   const getPopoverStyles = createStyles<"dropdown" | "arrow" | "overlay", typeof props & BoxProps>({
-    name: "Menu",
+    name: parent === undefined ? "Menu" : "Popover",
     classes: PopoverClasses,
     // Mantine's Menu hands its resolved `classNames`/`styles` to the Popover too.
     props: { ...props, className: undefined },
@@ -331,6 +353,7 @@ const menuRoot = <Msg>(
     key: `${key}dropdown`,
     mounted: opened,
     ...transitionProps,
+    respectReducedMotion: props.theme.respectReducedMotion === true,
     transition: transitionProps.transition || "fade",
     duration,
     exitDuration: typeof transitionProps.exitDuration === "number" ? transitionProps.exitDuration : duration,
@@ -349,10 +372,17 @@ const menuRoot = <Msg>(
             disabled: item.disabled === true,
             ...(item.checked === undefined ? {} : { checked: item.checked })
           })),
-          disabled: props.disabled,
+          // Mantine's disabled menu leaves its target alone (no `disabled` on it): requests to open
+          // are dropped below instead of the kit disabling its trigger.
           modal: false,
+          // Mantine's items don't take focus on hover (only the arrows and typeahead move it).
+          highlightItemOnHover: false,
           loopFocus: props.loop,
-          finalFocus: props.returnFocus,
+          // A root menu's focus return is Mantine's `useFocusReturn`, in `TrackDropdownFocus` below;
+          // a submenu gives focus back to its item (Mantine's `focusParentItem`).
+          finalFocus: parent === undefined ? false : props.returnFocus !== false,
+          // Escape in a submenu closes the whole menu, as Mantine's root dropdown hears it too.
+          ...(parent === undefined ? {} : { closeParentOnEsc: true }),
           holdExit: state.hold,
           ...(parentItem === undefined ? {} : { parentItem }),
           ...(hover === undefined || parent !== undefined ? {} : { openOnHover: true, delay: hover.delay, closeDelay: hover.closeDelay }),
@@ -369,10 +399,14 @@ const menuRoot = <Msg>(
         },
         onEmit: {
           RequestedOpen: ({ reason }) =>
-            props.opened || (trigger === "hover" && reason === "trigger-press") ? undefined : request(true),
+            props.opened || props.disabled === true || (trigger === "hover" && reason === "trigger-press")
+              ? undefined
+              : request(true),
           RequestedClose: ({ reason }) =>
             !props.opened ||
-              (trigger === "hover" && reason === "trigger-press") ||
+              // Mantine's hover menus don't close on a press of the target (`click-hover`'s press
+              // only keeps it open once the pointer leaves).
+              (parent === undefined && (trigger === "hover" || trigger === "click-hover") && reason === "trigger-press") ||
               (reason === "escape-key" && props.closeOnEscape === false) ||
               (reason === "outside-press" && props.closeOnClickOutside === false)
               ? undefined
@@ -426,7 +460,20 @@ const menuRoot = <Msg>(
               transition: state
             }
           }
-          return h.div.style({ display: "contents" }).children(props.children(ctx))
+          const root = h.div.style({ display: "contents" })
+          // Escape inside the dropdown gives focus back, as Mantine's Popover does whatever
+          // `returnFocus` says (a submenu's Escape is the kit's: it closes the submenu only).
+          return (opened && parent === undefined
+            ? root.onMount(TrackDropdownFocus({
+              dropdownSelector: "[data-menu-dropdown]",
+              closeOnEscape: props.closeOnEscape !== false,
+              autofocus: false,
+              // Mantine's items cancel `mousedown`: a press doesn't focus them.
+              unfocusableSelector: "[data-menu-item]",
+              returnSelector: "[data-menu-trigger]",
+              returnFocus: props.returnFocus !== false
+            }))
+            : root).children(props.children(ctx))
         }
       }) as any
   }) as unknown as View.Child<Msg>
@@ -464,12 +511,39 @@ export const MenuContextMenu = <Msg, B extends View.PartTarget<"div">>(
         .attr("style", withTouchStyles((element as any).elementAttrs?.style))
     )
 
-const dropdownMarkup = <Msg>(menu: MenuContext<Msg>, options: DropdownOptions, extra: Readonly<Record<string, string | undefined>>) => {
+/**
+ * The element `node` builds into, with `attrs` over the kit's: a forward
+ * hook runs before the hooks set earlier (the kit part's), so it builds the
+ * node first.
+ */
+const afterKit = (
+  node: any,
+  attrs: (kit: Readonly<Record<string, any>>) => Readonly<Record<string, string | undefined>>
+): View.Element<any, any> => {
+  const element = ViewModule.build(node, [])
+  const merged: Record<string, string> = { ...element.attrs }
+  for (const [name, value] of Object.entries(attrs(element.attrs))) {
+    if (value === undefined) delete merged[name]
+    else merged[name] = value
+  }
+  return { ...element, attrs: merged }
+}
+
+const dropdownMarkup = <Msg>(
+  menu: MenuContext<Msg>,
+  options: DropdownOptions,
+  extra: Readonly<Record<string, string | undefined>>,
+  withSearch = false
+) => {
   const { h, kit } = menu
   return floatingDropdown(h, menu.dropdown, {
     side: kit.side,
     align: kit.align,
-    popup: kit.popup,
+    // With a search field the kit makes its popup `role="presentation"` and
+    // expects the items in a `list` part, which Mantine's DOM hasn't (the
+    // field and the items are the dropdown's children): the dropdown keeps
+    // the `menu` role, as Mantine's.
+    popup: withSearch ? (b: any) => kit.popup(b).forward((node: any) => afterKit(node, () => ({ role: "menu" }))) : kit.popup,
     arrow: kit.arrow,
     wrap: (popup) =>
       kit.positioner(
@@ -490,7 +564,7 @@ const placeholder = <Msg>(menu: MenuContext<Msg>) =>
  */
 export const MenuDropdown = <Msg>(menu: MenuContext<Msg>, options: DropdownOptions & { readonly withSearch?: boolean | undefined } = {}) => {
   const { withSearch, ...rest } = options
-  const dropdown = dropdownMarkup(menu, rest, {})
+  const dropdown = dropdownMarkup(menu, rest, {}, withSearch === true)
   return menu.withInitialFocusPlaceholder && withSearch !== true ? dropdown.children(placeholder(menu)) : dropdown
 }
 
@@ -700,7 +774,11 @@ export interface MenuSearchOptions<Msg> extends BoxProps, StylesApiProps<"wrappe
 export const MenuSearch = <Msg>(menu: MenuContext<Msg>, options: MenuSearchOptions<Msg> = {}) => {
   const { h } = menu
   const search = menu.getStyles("search")
-  const field = menu.kit.input(h.input)
+  // The kit points the field's `aria-controls` at its `list` part, which
+  // isn't drawn (see `MenuDropdown`'s `withSearch`): at the dropdown instead.
+  const field = menu.kit.input(h.input).forward((node: any) =>
+    afterKit(node, (attrs) => ({ "aria-controls": attrs["aria-controls"]?.replace(/-list$/, "") }))
+  )
   return renderInputFrame(
     h,
     field as any,
@@ -783,4 +861,6 @@ export const MenuSubItem = <Msg>(sub: MenuContext<Msg>, options: Omit<MenuItemOp
 }
 
 /** Mantine's `MenuSubDropdown`: the submenu's dropdown. */
-export const MenuSubDropdown = <Msg>(sub: MenuContext<Msg>, options: DropdownOptions = {}) => dropdownMarkup(sub, options, {})
+export const MenuSubDropdown = <Msg>(sub: MenuContext<Msg>, options: DropdownOptions = {}) =>
+  // Floating UI's `getFloatingProps` mark, as Mantine's submenu dropdown has it.
+  dropdownMarkup(sub, options, { "data-floating-ui-focusable": "" })

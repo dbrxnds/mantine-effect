@@ -282,7 +282,8 @@ export const AngleSlider = <Msg>(h: Html.H<Msg>, options: AngleSliderOptions<Msg
         value,
         step,
         marks: marks.map((mark) => mark.label === undefined ? { value: mark.value } : { value: mark.value, label: mark.label }),
-        restrictToMarks: props.restrictToMarks === true,
+        // Mantine restricts only when `marks` is given (`Array.isArray(marks)`).
+        restrictToMarks: props.restrictToMarks === true && Array.isArray(props.marks),
         disabled
       }).pipe(Mount.map(report))
     ),

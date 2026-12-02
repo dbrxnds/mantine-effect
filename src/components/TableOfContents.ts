@@ -274,10 +274,15 @@ export const SpyOnHeadings = Mount.makeStream(
             const restart = previous === undefined || previous.selector !== next.selector ||
               previous.offset !== next.offset || previous.scrollHost !== next.scrollHost ||
               previous.reinitialize !== next.reinitialize
+            const first = previous === undefined
             previous = next
             if (!restart) return
             listen()
-            initialize()
+            // A change comes with the render that may also add or remove
+            // headings: find them once the page is patched, as Mantine's
+            // effect (and `reinitialize` called from one) runs after commit.
+            if (first) initialize()
+            else queueMicrotask(initialize)
           })).pipe(Effect.forkScoped)
       })
     )

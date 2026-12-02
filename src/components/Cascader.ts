@@ -36,7 +36,9 @@
  * close and, with `searchable`, for the search text (the picked path's
  * labels once the value changes or the dropdown closes, as Mantine's
  * effects do). A leaf pick asks for the value, then to close when
- * `closeOnSelect` (by default when `allowDeselect` is off).
+ * `closeOnSelect` (by default when `allowDeselect` is off). Blur closes; the
+ * clear button sends `onClear`, the empty value and search, and focuses the
+ * input.
  * `TrackCascaderSafeArea`, a stream mount on the columns, follows the
  * pointer while it crosses towards an open submenu.
  *
@@ -51,10 +53,12 @@
  *   `renderOption`; `formatValue` and `renderSearchOption` return the text
  *   or nodes as Mantine's.
  * - Popups use the top layer through the kit (see `Combobox.ts`); the kit
- *   writes `role="combobox"` and its ARIA on the input. The columns have
- *   the store's keyboard, so the kit is given one highlighted stand-in
- *   option that isn't drawn: its own Enter then neither picks nor, on
- *   keyup, asks to close (the kit has no switch for its list keyboard).
+ *   writes `role="combobox"` and its ARIA on the input, and `aria-selected`
+ *   on the flat list's options. The columns have the store's keyboard, and
+ *   the combobox's is off while they show (Mantine's
+ *   `withKeyboardNavigation`). Keyboard mode starts with any key Mantine's
+ *   columns hear; here a key that types counts, one that doesn't (Tab,
+ *   Shift) doesn't, as only those the store handles are its own.
  */
 import { Mount, Subscription, UiSchema, type View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
@@ -384,6 +388,8 @@ export const CascaderStoreMessage = UiSchema.TaggedEnum({
   /** `opened`: whether the dropdown was open when the key was pressed. */
   PressedInputKey: { key: Schema.String, opened: Schema.Boolean },
   PressedInput: {},
+  /** A key that typed in the input (Mantine's columns keyboard hears every key). */
+  TypedInput: {},
   ClickedOption: { level: Schema.Number, value: Schema.String },
   EnteredOption: { level: Schema.Number, value: Schema.String },
   LeftOption: { level: Schema.Number, value: Schema.String },
@@ -517,8 +523,7 @@ export const CascaderStore = Html.component({
               return index >= 0 ? step.evolve({ activePath: [props.data[index]!.value] }) : step
             })()
             : step
-          // The kit's input asks to open for the arrows itself.
-          return key === "ArrowDown" || key === "ArrowUp" ? rooted : rooted.emit(CascaderStoreEvents.RequestedOpen())
+          return rooted.emit(CascaderStoreEvents.RequestedOpen())
         }
         const step = $.evolve({ keyboardNav: true })
         const activePath = $.model.activePath
@@ -549,6 +554,9 @@ export const CascaderStore = Html.component({
         }
       },
       PressedInput: () => $.evolve({ keyboardNav: false }),
+      // The input's handler checks that the columns show: by now the search
+      // this key typed may have turned them into the flat list.
+      TypedInput: () => $.model.keyboardNav ? $.model : $.evolve({ keyboardNav: true }),
       ClickedOption: ({ level, value }) => {
         const option = optionAt(level, value)
         return option === undefined || option.disabled ? $.model : choose($.evolve({ keyboardNav: false }), level, option)
@@ -596,7 +604,11 @@ export const CascaderStore = Html.component({
         !composing && handledKey(props, key) ? CascaderStoreMessage.PressedInputKey({ key, opened: props.opened }) : undefined, {
         preventDefault: true
       })
-        .on("mousedown", ({ button }) => button === 0 ? CascaderStoreMessage.PressedInput() : undefined))
+        .on("mousedown", ({ button }) => button === 0 ? CascaderStoreMessage.PressedInput() : undefined)
+        // Mantine's `handleColumnsKeyDown` starts keyboard mode on any key
+        // while the columns show; a typed key is heard by its input, which
+        // has no default to cancel.
+        .on("input", () => props.opened && !props.flat && props.canInteract ? CascaderStoreMessage.TypedInput() : undefined))
     const columnsList = p.part("div", (b) =>
       b.on("pointerleave", CascaderStoreMessage.LeftColumns())
         .on("pointermove", () => model.keyboardNav ? CascaderStoreMessage.MovedPointer() : undefined)
@@ -831,9 +843,10 @@ export const Cascader = <Msg>(h: Html.H<Msg>, options: CascaderOptions<Msg>) => 
           return props.onChange?.(allowDeselect && pathsEqual(value, flatPath.path) ? null : flatPath.path)
         },
         onClear: props.onClear,
-        // The columns have their own keyboard (the store's). The kit gets
-        // one highlighted stand-in item so its Enter neither picks nor, on
-        // keyup, closes the dropdown.
+        // The columns have their own keyboard (the CascaderStore's), and no
+        // options for the combobox's (Mantine's `withKeyboardNavigation`
+        // is `showFlatList`).
+        withKeyboardNavigation: flat,
         items: flat
           ? flatListItems.map((item, index) => ({
             value: `${index}`,
@@ -841,12 +854,16 @@ export const Cascader = <Msg>(h: Html.H<Msg>, options: CascaderOptions<Msg>) => 
             ...(item.disabled ? { disabled: true } : {})
           }))
           : [{ value: columnsItem, label: "" }],
-        selectFirstOptionOnDropdownOpen: !flat,
         value: selectedIndex >= 0 ? `${selectedIndex}` : valueKey,
         search: searchable ? search : display,
         onSearchChange: (text) => (searchable ? props.onSearchChange?.(text) : undefined),
         openOnInputClick: canInteract,
         toggleOnInputClick: !searchable,
+        // Mantine's `onBlur`: the dropdown closes.
+        closeOnBlur: true,
+        // Mantine's clear button: `onClear`, the value, the empty search, then `focusTarget()`.
+        clearFirst: true,
+        clearFocuses: true,
         closeOnOptionSubmit: flat && shouldClose,
         id: inputId,
         view: (combobox) => {

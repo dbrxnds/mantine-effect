@@ -48,6 +48,11 @@ export interface PillOptions<Msg> extends BoxProps, StylesApiProps<PillSelector>
   /** The message the remove button sends. */
   readonly onRemove?: NoInfer<Msg> | undefined
   readonly removeButtonProps?: Omit<CloseButtonOptions<Msg>, "onPress"> | undefined
+  /**
+   * Decorates the remove button, for a press that asks for more than one
+   * message (`PillsInputRequests`' `remove` part); in place of `onRemove`.
+   */
+  readonly removePart?: (<B>(button: B) => B) | undefined
   readonly disabled?: boolean | undefined
   /** What Mantine's PillGroup context gives the pill. */
   readonly group?: PillGroupContext | undefined
@@ -72,6 +77,20 @@ export const Pill = <Msg>(h: Html.H<Msg>, options: PillOptions<Msg> = {}) => {
   })
   const remove = getStyles("remove", { className: removeButtonProps?.className, style: removeButtonProps?.style })
   const label = styled(h.span, getStyles, "label")
+  const removeButton = () => {
+    const button = CloseButton(h, {
+      variant: "transparent",
+      radius: props.radius,
+      unstyled: props.unstyled,
+      theme,
+      ...removeButtonProps,
+      attrs: { tabindex: "-1", "aria-hidden": "true", ...removeButtonProps?.attrs, ...remove.attributes },
+      className: remove.className,
+      style: remove.style,
+      onPress: props.onRemove
+    }).on("mousedown", () => undefined, { preventDefault: "always" })
+    return props.removePart === undefined ? button : props.removePart(button)
+  }
   return label.forward((labelNode) =>
     applyBox(h.span, getStyles("root", { variant }), {
       variant,
@@ -81,18 +100,7 @@ export const Pill = <Msg>(h: Html.H<Msg>, options: PillOptions<Msg> = {}) => {
       theme
     }).children(
       labelNode,
-      withRemoveButton === true &&
-        CloseButton(h, {
-          variant: "transparent",
-          radius: props.radius,
-          unstyled: props.unstyled,
-          theme,
-          ...removeButtonProps,
-          attrs: { tabindex: "-1", "aria-hidden": "true", ...removeButtonProps?.attrs, ...remove.attributes },
-          className: remove.className,
-          style: remove.style,
-          onPress: props.onRemove
-        }).on("mousedown", () => undefined, { preventDefault: "always" })
+      withRemoveButton === true && removeButton()
     )
   )
 }

@@ -36,7 +36,9 @@
  * `resetRef` (set `value` to `""`); `onChangeRaw` and `onComplete` are
  * `onChange`'s details (one event, one message). Mantine passes
  * `beforeMaskedStateChange` to `useMask`, which never calls it; it isn't
- * offered. Those of `Input.ts` too.
+ * offered. Mantine's own bugs (4): `useMask`'s key and paste handlers edit
+ * a `readOnly` field; the port's shows the slots on focus but takes no
+ * edit. Those of `Input.ts` too.
  */
 import { Mount } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -290,6 +292,14 @@ export const maskInputDisplay = (value: string, options: MaskOptions): string =>
     return options.alwaysShowMask ? buildDisplayValue("", resolveOptions(options, "").slots, slotChar, true) : ""
   }
   if (value === processed || value === buildDisplayValue(processed, slots, slotChar, true)) return value
+  // The hook's own text: what was typed, then the slots and literals after
+  // it. Processing it again would read a literal or slot character a token
+  // accepts (`"__9__"` of `"HH\\9HH"`) as typed.
+  for (let typed = value.length - 1; typed >= 0; typed--) {
+    const prefix = value.slice(0, typed)
+    const own = processValue(prefix, options)
+    if (own.processed === prefix && buildDisplayValue(prefix, own.slots, own.slotChar, true) === value) return value
+  }
   const showOnFocus = options.showMaskOnFocus !== false
   return buildDisplayValue(processed, slots, slotChar, options.alwaysShowMask === true && (showOnFocus || processed.length > 0))
 }
@@ -315,11 +325,12 @@ const MAX_UNDO_HISTORY = 100
  */
 export const TrackMaskInput = Mount.makeStream(
   "TrackMaskInput",
-  { args: { value: Schema.String, options: Schema.Any } },
+  { args: { value: Schema.String, options: Schema.Any, readOnly: Schema.optional(Schema.Boolean) } },
   (node: HTMLInputElement, args, changes) =>
     Stream.callback<MaskInputMountResult>((queue) =>
       Effect.gen(function*() {
         let opts = args.options as MaskOptions
+        let readOnly = args.readOnly === true
         const document = node.ownerDocument
         const view = document.defaultView
         let processedRef = ""
@@ -492,7 +503,9 @@ export const TrackMaskInput = Mount.makeStream(
           }
         }
         const onKeyDown = (event: KeyboardEvent) => {
-          if (typeof event.key !== "string") return
+          // A read-only field still shows its slots on focus, as Mantine's, but
+          // takes no edit (Mantine's keydown handler edits it anyway).
+          if (typeof event.key !== "string" || readOnly) return
           const { slots, slotChar: _slotChar, transform } = resolveOptions(opts, rawRef)
           const start = node.selectionStart ?? 0
           const end = node.selectionEnd ?? 0
@@ -602,6 +615,7 @@ export const TrackMaskInput = Mount.makeStream(
         }
         const onPaste = (event: ClipboardEvent) => {
           event.preventDefault()
+          if (readOnly) return
           const pasted = event.clipboardData?.getData("text") ?? ""
           const start = node.selectionStart ?? 0
           const end = node.selectionEnd ?? 0
@@ -640,6 +654,7 @@ export const TrackMaskInput = Mount.makeStream(
         yield* Stream.runForEach(changes, (next) =>
           Effect.sync(() => {
             opts = next.options as MaskOptions
+            readOnly = next.readOnly === true
             // A value the hook didn't write (the caller reset or replaced it).
             if (next.value !== displayRef) {
               initialize(next.value)
@@ -670,9 +685,9 @@ export const MaskInput = <Msg>(h: Html.H<Msg>, options: MaskInputOptions<Msg>) =
   // Without a value the field is left alone until the mount masks it, as Mantine's.
   let field: any = props.value === undefined ? h.input : h.input.value(shown)
   const onChange = props.onChange
-  if (!props.disabled && !props.readOnly && onChange !== undefined) {
+  if (!props.disabled && onChange !== undefined) {
     field = field.onMount(
-      TrackMaskInput({ value: shown, options: maskOptions }).pipe(
+      TrackMaskInput(props.readOnly ? { value: shown, options: maskOptions, readOnly: true } : { value: shown, options: maskOptions }).pipe(
         Mount.map((result: MaskInputMountResult) =>
           onChange(result.value, { rawValue: result.rawValue, completed: result.completed })
         )

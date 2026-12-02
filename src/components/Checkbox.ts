@@ -12,7 +12,7 @@
  * Groups: Mantine's `CheckboxGroup` reaches its checkboxes through React
  * context. Here the group's `children` is a function of the group:
  * `group.item(value)` gives the options a checkbox (or card) in the group
- * takes (`value`, `checked`, `onChange`, `disabled`, the group's size), and
+ * takes (`value`, `checked`, `onChange`, `groupDisabled`, the group's size), and
  * the group's `onChange` gets the new list of values.
  *
  *   CheckboxGroup(h, {
@@ -294,6 +294,11 @@ export interface CheckIconOptions {
   readonly color?: string | undefined
 }
 
+/** Mantine's `disabled || ctx.isDisabled(value)` of a checkbox or switch in a group. */
+export const withGroupDisabled = <P extends { readonly disabled?: boolean | undefined; readonly groupDisabled?: boolean | undefined }>(
+  props: P
+): P => props.groupDisabled && !props.disabled ? { ...props, disabled: true } : props
+
 /** Mantine's `CheckIcon`: the check mark `svg`. */
 export const CheckIcon = <Msg>(h: Html.H<Msg>, options: CheckIconOptions = {}) => {
   const style: Html.Style | undefined = options.size !== undefined
@@ -379,6 +384,8 @@ export interface CheckboxOptions<Msg>
   readonly onChange?: ((checked: boolean) => NoInfer<Msg> | undefined) | undefined
   /** Set by `group.item`: the group's size, used when `size` isn't given. */
   readonly groupSize?: MantineSize | (string & {}) | number | undefined
+  /** Set by `group.item`: Mantine's `isDisabled` (the group is disabled, or `maxSelectedValues` is reached). */
+  readonly groupDisabled?: boolean | undefined
 }
 
 const checkboxDefaults: Partial<CheckboxOptions<unknown>> = {
@@ -390,7 +397,7 @@ const checkboxDefaults: Partial<CheckboxOptions<unknown>> = {
 
 /** Mantine's `Checkbox`. Returns the root. */
 export const Checkbox = <Msg>(h: Html.H<Msg>, options: CheckboxOptions<Msg> = {}) => {
-  const props = useProps("Checkbox", checkboxDefaults as Partial<CheckboxOptions<Msg>>, options)
+  const props = withGroupDisabled(useProps("Checkbox", checkboxDefaults as Partial<CheckboxOptions<Msg>>, options))
   const getStyles = createStyles<CheckboxSelector, typeof props>({
     name: "Checkbox",
     classes: CheckboxClasses,
@@ -451,7 +458,13 @@ export interface GroupItem<Msg> {
   readonly value: string
   readonly checked: boolean
   readonly onChange: (checked: boolean) => NoInfer<Msg> | undefined
-  readonly disabled?: boolean | undefined
+  /**
+   * Mantine's `isDisabled(value)`: a checkbox or switch is disabled when its
+   * own `disabled` or this is set. A card ignores it, as Mantine's card only
+   * reads its own `disabled` (the group still refuses a change past
+   * `maxSelectedValues`).
+   */
+  readonly groupDisabled?: boolean | undefined
   /** The group's size: sizes the label, as Mantine's group context does (the control keeps its own `size`). */
   readonly groupSize?: MantineSize | (string & {}) | number | undefined
 }
@@ -495,7 +508,7 @@ export const multiGroup = <Msg>(options: {
           if (!selected && maxSelectedValues && value.length >= maxSelectedValues) return undefined
           return onChange(selected ? value.filter((v) => v !== item) : [...value, item])
         },
-        ...(isDisabled(item) ? { disabled: true } : {}),
+        ...(isDisabled(item) ? { groupDisabled: true } : {}),
         ...(options.size !== undefined ? { groupSize: options.size } : {})
       }
     }
@@ -617,6 +630,8 @@ export interface CheckboxCardOptions<Msg> extends BoxProps, StylesApiProps<"card
   readonly onChange?: ((checked: boolean) => NoInfer<Msg> | undefined) | undefined
   /** Ignored: lets `group.item(value)` spread in. */
   readonly groupSize?: unknown
+  /** Ignored, as Mantine's card ignores the group's `isDisabled`. */
+  readonly groupDisabled?: unknown
 }
 
 /**

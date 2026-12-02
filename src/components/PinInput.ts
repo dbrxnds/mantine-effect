@@ -33,7 +33,11 @@
  *
  * Declared divergences:
  * - State ownership (1): no `defaultValue`, `ref` or `rootRef`; one edit
- *   sends one message, so `onComplete` is `onChange`'s `completed`.
+ *   sends one message, so `onComplete` is `onChange`'s `completed`. It's
+ *   true for the edit that turns an incomplete code complete; Mantine's ref
+ *   also fires `onComplete` on the first edit of a code that came in
+ *   complete (typing over a cell of a prefilled code), which it never saw
+ *   incomplete.
  * - Composition (2): the return is a pair (Mantine's fragment), not one
  *   builder.
  */

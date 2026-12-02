@@ -1151,12 +1151,16 @@ export const TourNavigation = <Msg>(tour: TourContext<Msg>, options: TourNavigat
         .children(labels.skip),
       applyBox(h.span, getStyles("stepCounter"), { theme }).attr("aria-live", "polite")
         .children(labels.stepCounter(tour.step + 1, tour.stepsCount)),
+      // Keyed: Back comes and goes before Next, and Next stays the same element (and keeps
+      // focus) as React's `!isFirstStep && <Button>` slot keeps it.
       Group(h, { gap: "xs", wrap: "nowrap", theme }).children(
         isFirstStep
           ? undefined
           : Button(withButtonPart(h, tour.state.back), { variant: "default", size: "compact-sm", ...navButton })
+            .key("back")
             .children(labels.back),
         Button(withButtonPart(h, tour.state.next), { size: "compact-sm", color: tour.color, ...navButton })
+          .key("next")
           .children(isLastStep ? labels.close : labels.next)
       )
     )

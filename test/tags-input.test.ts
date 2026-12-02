@@ -212,7 +212,8 @@ describe("TagsInput behaviour", () => {
         yield* play.expect(Locator.text("tags: b")).toExist()
         yield* play.click(Locator.className("mantine-InputClearButton-root"))
         yield* play.expect(Locator.text("tags: ")).toExist()
-        yield* play.expect(Locator.text("log: cleared")).toExist()
+        // The pill's remove button sends `onChange`, then `onRemove`, as Mantine's.
+        yield* play.expect(Locator.text("log: removed a;cleared")).toExist()
       }))
   })
 })

@@ -9,8 +9,7 @@ import {
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { HtmlPlay } from "@effect/ui/html/testing"
-import { Locator, Scene, TestHost } from "@effect/ui/testing"
-import { Combobox as KitCombobox, ComboboxEvents } from "@effect/ui-kit"
+import { Locator, Story, TestHost } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import { createElement } from "react"
@@ -28,6 +27,7 @@ import {
   ComboboxSearch,
   ComboboxStore,
   ComboboxStoreEvents,
+  ComboboxStoreMessage,
   ComboboxTarget,
   defaultOptionsFilter,
   getOptionsLockup,
@@ -306,58 +306,93 @@ describe("Combobox behaviour", () => {
     }))
 })
 
+// Story.make is typed for components with a view; the store is headless.
+const Store = ComboboxStore as unknown as Parameters<typeof Story.make>[0]
+
 describe("ComboboxStore", () => {
+  // Mantine's `useCombobox` as the store: it walks `options` itself (the kit gets a stand-in).
   const storeProps = {
     open: true,
     inputValue: "",
     items: fruits.map(({ value, label }) => ({ value, label })),
-    value: null,
-    autoSelectOnBlur: true
+    options: fruits.map(({ value, disabled }) => ({ value, disabled })),
+    value: null
   }
-  const view = (combobox: any, h: Html.H<any>) => combobox.input(h.input)
+  const opened = (s: any) =>
+    s.send(ComboboxStoreMessage.ChangedCombobox({ seen: JSON.stringify([true, "", fruits.map((f) => f.value), []]) }))
 
-  it.effect("autoSelectOnBlur: focus leaving submits the highlighted option, then closes", () =>
+  it.effect("the arrows skip disabled options and wrap; Enter submits and asks for the value", () =>
     Effect.gen(function*() {
-      const s = yield* Scene.make(ComboboxStore, storeProps, { elements: Html, view })
-      s.childEmit(KitCombobox, ComboboxEvents.Highlighted({ value: "pear", index: 1, reason: "keyboard" }))
-        .childEmit(KitCombobox, ComboboxEvents.RequestedClose({ reason: "focus-out" }))
+      const s = yield* Story.make(Store, storeProps)
+      opened(s)
+      s.send(ComboboxStoreMessage.PressedTargetKey({ key: "ArrowDown" }))
+      assert.deepStrictEqual([s.model.index, s.model.highlighted], [0, "apple"])
+      s.send(ComboboxStoreMessage.PressedTargetKey({ key: "ArrowDown" }))
+        .send(ComboboxStoreMessage.PressedTargetKey({ key: "ArrowDown" }))
+      assert.deepStrictEqual([s.model.index, s.model.highlighted], [0, "apple"])
+      s.send(ComboboxStoreMessage.PressedTargetKey({ key: "ArrowUp" }))
+      assert.deepStrictEqual([s.model.index, s.model.highlighted], [1, "pear"])
+      s.send(ComboboxStoreMessage.PressedTargetKey({ key: "Enter" }))
         .emitted(
           ComboboxStoreEvents.Picked({ value: "pear" }),
-          ComboboxStoreEvents.RequestedValue({ value: "pear", reason: "item-press" }),
+          ComboboxStoreEvents.RequestedValue({ value: "pear", reason: "item-press" })
+        )
+    }))
+
+  it.effect("loop false stops at the ends", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(Store, { ...storeProps, loop: false })
+      opened(s)
+      s.send(ComboboxStoreMessage.PressedTargetKey({ key: "ArrowDown" }))
+        .send(ComboboxStoreMessage.PressedTargetKey({ key: "ArrowDown" }))
+        .send(ComboboxStoreMessage.PressedTargetKey({ key: "ArrowDown" }))
+      assert.deepStrictEqual([s.model.index, s.model.highlighted], [1, "pear"])
+    }))
+
+  it.effect("autoSelectOnBlur: the blur submits the highlighted option, then asks to close", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(Store, { ...storeProps, autoSelectOnBlur: true, closeOnBlur: true })
+      opened(s)
+      s.send(ComboboxStoreMessage.PressedTargetKey({ key: "ArrowDown" }))
+        .send(ComboboxStoreMessage.BlurredTarget())
+        .emitted(
+          ComboboxStoreEvents.Picked({ value: "apple" }),
+          ComboboxStoreEvents.RequestedValue({ value: "apple", reason: "item-press" }),
           ComboboxStoreEvents.RequestedClose({ reason: "focus-out" })
         )
     }))
 
-  it.effect("a pick submits and asks for the selection; the dropdown stays open unless closeOnOptionSubmit", () =>
+  it.effect("multiple: a pick toggles; unchecking sends Unpicked after the value", () =>
     Effect.gen(function*() {
-      const s = yield* Scene.make(ComboboxStore, { ...storeProps, autoSelectOnBlur: false }, { elements: Html, view })
-      s.childEmit(KitCombobox, ComboboxEvents.Picked({ value: "apple", reason: "item-press" }))
-        .emitted(
-          ComboboxStoreEvents.Picked({ value: "apple" }),
-          ComboboxStoreEvents.RequestedValue({ value: "apple", reason: "item-press" })
-        )
-        .childEmit(KitCombobox, ComboboxEvents.RequestedClose({ reason: "item-press" }))
-        .childEmit(KitCombobox, ComboboxEvents.RequestedInputValue({ inputValue: "Apple", reason: "item-press" }))
-        .childEmit(KitCombobox, ComboboxEvents.RequestedInputValue({ inputValue: "ap", reason: "input-change" }))
-        .emitted(ComboboxStoreEvents.RequestedSearch({ search: "ap", reason: "input-change" }))
-    }))
-
-  it.effect("multiple: a pick submits the toggled value", () =>
-    Effect.gen(function*() {
-      const s = yield* Scene.make(ComboboxStore, { ...storeProps, autoSelectOnBlur: false, multiple: true, value: ["apple"] }, { elements: Html, view })
-      s.childEmit(KitCombobox, ComboboxEvents.Picked({ value: ["apple", "pear"], reason: "item-press" }))
+      const s = yield* Story.make(Store, { ...storeProps, multiple: true, value: ["apple", "pear"] })
+      opened(s)
+      s.send(ComboboxStoreMessage.ClickedOption({ value: "pear" }))
         .emitted(
           ComboboxStoreEvents.Picked({ value: "pear" }),
-          ComboboxStoreEvents.RequestedValue({ value: ["apple", "pear"], reason: "item-press" })
+          ComboboxStoreEvents.RequestedValue({ value: ["apple"], reason: "item-press" }),
+          ComboboxStoreEvents.Unpicked({ value: "pear" })
+        )
+        .send(ComboboxStoreMessage.ClickedOption({ value: "plum" }))
+    }))
+
+  it.effect("the clear button asks for the value, the search, then reports Cleared", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(Store, { ...storeProps, value: "apple", inputValue: "Apple" })
+      s.send(ComboboxStoreMessage.ClickedClear())
+        .emitted(
+          ComboboxStoreEvents.RequestedValue({ value: null, reason: "clear-press" }),
+          ComboboxStoreEvents.RequestedSearch({ search: "", reason: "clear-press" }),
+          ComboboxStoreEvents.Cleared()
         )
     }))
 
-  it.effect("the clear button asks for the search, the value, then reports Cleared", () =>
+  it.effect("the kit's own requests for the stand-in are dropped", () =>
     Effect.gen(function*() {
-      const s = yield* Scene.make(ComboboxStore, { ...storeProps, autoSelectOnBlur: false, value: "apple", inputValue: "Apple" }, { elements: Html, view })
-      s.childEmit(KitCombobox, ComboboxEvents.RequestedInputValue({ inputValue: "", reason: "clear-press" }))
-        .emitted(ComboboxStoreEvents.RequestedSearch({ search: "", reason: "clear-press" }))
-        .childEmit(KitCombobox, ComboboxEvents.Picked({ value: null, reason: "clear-press" }))
-        .emitted(ComboboxStoreEvents.RequestedValue({ value: null, reason: "clear-press" }), ComboboxStoreEvents.Cleared())
+      const s = yield* Story.make(Store, storeProps)
+      s.send(ComboboxStoreMessage.RequestedCloseCombobox({ reason: "item-press" }))
+        .send(ComboboxStoreMessage.PickedCombobox({ value: "apple", reason: "item-press" }))
+        .send(ComboboxStoreMessage.RequestedOpenCombobox({ reason: "list-navigation" }))
+        .send(ComboboxStoreMessage.RequestedCloseCombobox({ reason: "escape-key" }))
+        .emitted(ComboboxStoreEvents.RequestedClose({ reason: "escape-key" }))
     }))
 })

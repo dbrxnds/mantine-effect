@@ -15,8 +15,8 @@
  *
  * Mantine keeps the dropdown's `opened` and the last valid value in React
  * state; here they're the Model of the headless `ColorInputState`, which
- * owns the picker (`ColorPickerState`, a fresh one each time the dropdown
- * opens, as Mantine mounts its `ColorPicker` in the dropdown), so a picked
+ * owns the picker (`ColorPickerState`, which starts over each time the
+ * dropdown opens, as Mantine mounts a fresh `ColorPicker` in the dropdown), so a picked
  * swatch can close the dropdown (`closeOnColorSwatchClick`):
  *
  * - focus or a click on the input opens the dropdown; blur closes it and,
@@ -206,8 +206,6 @@ export const ColorInputStateModel = Schema.Struct({
   lastValid: Schema.String,
   eyeDropper: Schema.Boolean,
   format: Schema.String,
-  /** Counts the openings: each one starts a fresh picker. */
-  opens: Schema.Number
 })
 export type ColorInputStateModel = typeof ColorInputStateModel.Type
 
@@ -233,11 +231,10 @@ export const ColorInputState = Html.component({
     opened: false,
     lastValid: isColorValid(props.value) || props.value.trim() === "" ? props.value : "",
     eyeDropper: false,
-    format: props.format,
-    opens: 0
+    format: props.format
   }),
   update: ($, message) => {
-    const open = () => $.model.opened ? $.model : $.evolve({ opened: true, opens: (n) => n + 1 })
+    const open = () => $.model.opened ? $.model : $.evolve({ opened: true })
     return ColorInputStateMessage.match(message, {
       FocusedInput: () => {
         const step = open()
@@ -292,8 +289,9 @@ export const ColorInputState = Html.component({
   ],
   parts: (p, model) =>
     p.child(ColorPickerState, {
-      key: String(model.opens),
-      props: { value: p.props.value, format: p.props.format },
+      // Not keyed per opening: the picker's parts draw the whole field, so a
+      // new key would mount the input again and lose its focus.
+      props: { value: p.props.value, format: p.props.format, opened: model.opened },
       onEmit: {
         Changed: ({ value }) => ColorInputStateMessage.ChangedPicker({ value }),
         ChangedEnd: ({ value }) => ColorInputStateMessage.EndedPicker({ value }),

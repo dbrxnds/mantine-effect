@@ -1178,13 +1178,18 @@ export const NumberInput = <Msg>(h: Html.H<Msg>, options: NumberInputOptions<Msg
     bigint
   }
   const interactive = !disabled && onChange !== undefined
+  // NumericFormat reports an edit only when the formatted text changes: a
+  // refused character (a letter, a second separator, a digit past
+  // `decimalScale`) sends nothing and the field shows its value again.
   const sendEdit = (edit: NumberInputEdit | undefined, source: NumberInputChangeDetails["source"]) =>
-    edit === undefined || onChange === undefined ? undefined : onChange(edit.value, {
-      formattedValue: edit.formattedValue,
-      value: edit.numAsString,
-      floatValue: edit.floatValue,
-      source
-    })
+    edit === undefined || onChange === undefined || edit.formattedValue === shown.formattedValue
+      ? undefined
+      : onChange(edit.value, {
+        formattedValue: edit.formattedValue,
+        value: edit.numAsString,
+        floatValue: edit.floatValue,
+        source
+      })
   const sendStep = (direction: "up" | "down") => {
     const next = direction === "up" ? incrementNumber(value, stepOptions) : decrementNumber(value, stepOptions)
     if (next === undefined || onChange === undefined) return undefined

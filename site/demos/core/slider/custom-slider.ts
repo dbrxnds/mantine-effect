@@ -77,6 +77,7 @@ const useMove = TrackSliderPointer({ vertical: false, rtl: false, hover: false }
       PressedTrack: ({ x }) => Msg.MovedPointer({ x }),
       MovedPointer: ({ x }) => Msg.MovedPointer({ x }),
       ReleasedPointer: () => Msg.ChangedPointer(),
+      EndedScrub: () => Msg.ChangedPointer(),
       EnteredTrack: () => Msg.ChangedPointer(),
       LeftTrack: () => Msg.ChangedPointer()
     })

@@ -31,17 +31,16 @@
  * Mantine calls them, `onDuplicate`/`onMaxTags`, `onOptionSubmit`,
  * `onSearchChange("")` and `onChange`, through `PillsInputRequests`.
  * Backspace in an empty field removes the last tag (`onRemove`, then
- * `onChange`). Picking a suggestion sends `onOptionSubmit` and `onChange`
- * (or `onMaxTags`); the kit asks for the empty search.
+ * `onChange`); a pill's remove button sends `onChange`, then `onRemove`.
+ * Picking a suggestion sends `onOptionSubmit`, `onSearchChange("")` and
+ * `onChange` (or `onMaxTags`). The clear button asks for `[]` and `""`,
+ * focuses the field, asks to open the dropdown and sends `onClear`.
  *
  * Declared divergences:
  * - State ownership: `value`, `searchValue` and `dropdownOpened` are
- *   controlled (no `default*`). A pill's remove button sends one message, so
- *   it sends `onChange` with the tag left out (or `onRemove(tag)` when there
- *   is no `onChange`). The clear button asks for `""` and `[]` and sends
- *   `onClear`; Mantine also focuses the field (the kit's clear part keeps
- *   focus there) and opens the dropdown, which is the caller's to decide.
- *   `renderPill` gets the remove message in place of a function.
+ *   controlled (no `default*`). `renderPill` gets one remove message in
+ *   place of a function: `onChange` with the tag left out (or
+ *   `onRemove(tag)` when there is no `onChange`).
  * - Composition and popups: see `Combobox.ts` (the kit's input group is the
  *   pills box and its input the field; top-layer dropdown; a `display:
  *   contents` wrapper around the box, the dropdown and the hidden input).
@@ -287,7 +286,8 @@ export const TagsInput = <Msg>(h: Html.H<Msg>, options: TagsInputOptions<Msg>) =
       Duplicated: ({ value }) => props.onDuplicate?.(value),
       ReachedMax: ({ value }) => props.onMaxTags?.(value),
       Submitted: ({ value }) => props.onOptionSubmit?.(value),
-      RequestedOpen: () => props.onDropdownOpen
+      RequestedOpen: () => props.onDropdownOpen,
+      RequestedClose: () => (props.dropdownOpened ? props.onDropdownClose : undefined)
     },
     view: (requests) =>
       Combobox(h, {
@@ -319,10 +319,19 @@ export const TagsInput = <Msg>(h: Html.H<Msg>, options: TagsInputOptions<Msg>) =
         multiple: true,
         search,
         onSearchChange: props.onSearchChange,
-        syncSearch: true,
+        resetOnClose: true,
+        resetOnSearch: true,
+        resetOnSubmit: true,
+        clearSearchOnSubmit: true,
+        // Mantine's `onBlur` adds the text, then closes.
+        closeOnBlur: "caller",
+        openOnChange: false,
+        clearFocuses: true,
+        openOnFocus: props.openOnFocus !== false && canInteract,
         selectFirstOptionOnChange: props.selectFirstOptionOnChange,
         selectFirstOptionOnDropdownOpen: props.selectFirstOptionOnDropdownOpen,
-        openOnInputClick: canInteract,
+        // A press only focuses the field (PillsInput's); the focus opens.
+        openOnInputClick: false,
         id: inputId,
         view: (combobox) => {
           const pills = tags.map((item, index) => {
@@ -341,7 +350,12 @@ export const TagsInput = <Msg>(h: Html.H<Msg>, options: TagsInputOptions<Msg>) =
             return Pill(h, {
               theme,
               withRemoveButton: !readOnly,
-              onRemove,
+              // Mantine's pill `onRemove`: `onChange` without it, then `onRemove`.
+              removePart: (button) =>
+                requests.remove(button as any, [
+                  PillsInputRequestsEvents.RequestedValue({ value: next }),
+                  PillsInputRequestsEvents.Removed({ value: item })
+                ]) as typeof button,
               unstyled: props.unstyled,
               disabled,
               group: { size, disabled },
@@ -397,7 +411,10 @@ export const TagsInput = <Msg>(h: Html.H<Msg>, options: TagsInputOptions<Msg>) =
                         return undefined
                       },
                       paste: (text) => (readOnly ? undefined : split(`${search}${text}`)),
-                      blur: () => (props.acceptValueOnBlur !== false ? valueSelect(search) : undefined)
+                      blur: () => [
+                        ...(props.acceptValueOnBlur !== false ? valueSelect(search) : []),
+                        PillsInputRequestsEvents.RequestedClose()
+                      ]
                     }) as any,
                   id: inputId,
                   placeholder: props.placeholder,
@@ -406,9 +423,7 @@ export const TagsInput = <Msg>(h: Html.H<Msg>, options: TagsInputOptions<Msg>) =
                   required: props.required === true && tags.length === 0,
                   disabled,
                   readOnly,
-                  onFocus: props.openOnFocus !== false && canInteract && !props.dropdownOpened
-                    ? props.onDropdownOpen ?? props.onFocus
-                    : props.onFocus,
+                  onFocus: props.onFocus,
                   onBlur: props.onBlur
                 })
               )

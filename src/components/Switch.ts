@@ -45,7 +45,8 @@ import {
   inlineDescribedBy,
   inlineInputId,
   renderInlineControl,
-  renderMultiGroup
+  renderMultiGroup,
+  withGroupDisabled
 } from "./Checkbox.ts"
 import { type InlineInputProps, type InlineInputSelector } from "./InlineInput.ts"
 import { present } from "./Input.ts"
@@ -99,15 +100,17 @@ export interface SwitchOptions<Msg> extends InlineInputProps<Msg>, BoxProps, Sty
   readonly onChange?: ((checked: boolean) => NoInfer<Msg> | undefined) | undefined
   /** Set by `group.item`: the group's size, used when `size` isn't given. */
   readonly groupSize?: MantineSize | (string & {}) | number | undefined
+  /** Set by `group.item`: Mantine's `isDisabled` (the group is disabled, or `maxSelectedValues` is reached). */
+  readonly groupDisabled?: boolean | undefined
 }
 
 /** Mantine's `Switch`. Returns the root. */
 export const Switch = <Msg>(h: Html.H<Msg>, options: SwitchOptions<Msg> = {}) => {
-  const props = useProps(
+  const props = withGroupDisabled(useProps(
     "Switch",
     { labelPosition: "right", withThumbIndicator: true } as Partial<SwitchOptions<Msg>>,
     options
-  )
+  ))
   const getStyles = createStyles<SwitchSelector, typeof props>({
     name: "Switch",
     classes: SwitchClasses,

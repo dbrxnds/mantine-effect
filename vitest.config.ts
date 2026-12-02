@@ -19,6 +19,9 @@ export default defineConfig({
     ]
   },
   test: {
-    include: ["test/**/*.test.ts"]
+    include: ["test/**/*.test.ts"],
+    // A behavior-parity scenario plays each step on Mantine and on the port and
+    // waits for both to settle: a long one runs for several seconds.
+    testTimeout: 30_000
   }
 })

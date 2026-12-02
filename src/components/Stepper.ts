@@ -251,7 +251,12 @@ const Step = <Msg>(
           styled(h.span, getStyles, "stepIcon", { attrs: dataAttributes }).children(
             Transition(h, {
               key: options.transitionKey,
-              props: { mounted: state === "stepCompleted", transition: "pop", duration: 200 },
+              props: {
+                mounted: state === "stepCompleted",
+                transition: "pop",
+                duration: 200,
+                respectReducedMotion: theme.respectReducedMotion === true
+              },
               view: (transition) =>
                 transition.shouldRender
                   ? styled(h.span, getStyles, "stepCompletedIcon", { style: transition.styles }).children(

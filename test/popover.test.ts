@@ -16,7 +16,8 @@ import {
   PopoverContextMenu,
   PopoverDropdown,
   PopoverTarget,
-  toPositioning
+  toPositioning,
+  TrackDropdownFocus
 } from "../src/components/Popover.ts"
 import type { NormalNode } from "./parity.ts"
 import { m, normalizeEffect, normalizeMantine, renderEffect, renderMantine } from "./parity.ts"
@@ -260,6 +261,7 @@ describe("Popover behaviour", () => {
       const s = yield* HtmlScene.make(Filters, {})
       s.expect(Locator.className("mantine-Popover-dropdown")).toBeAbsent()
         .childEmit(KitPopover, PopoverEvents.RequestedOpen({ triggerId: null, reason: "trigger-press" }))
+        .expectMount(TrackDropdownFocus({ dropdownSelector: `[id="_1b_Filters-mantine_19_Popover-dropdown"]`, closeOnEscape: true, autofocus: false, unfocusableSelector: null, returnSelector: null, returnFocus: false }))
         .expect(Locator.className("mantine-Popover-dropdown")).toHaveAttributes({ "data-position": "bottom" })
         .expect(Locator.tag("button")).toHaveAttributes({ "aria-expanded": "true" })
         .childEmit(KitPopover, PopoverEvents.RequestedClose({ reason: "escape-key" }))
@@ -272,6 +274,7 @@ describe("Popover behaviour", () => {
     Effect.gen(function*() {
       const s = yield* HtmlScene.make(Filters, { closeOnEscape: false, closeOnClickOutside: false })
       s.childEmit(KitPopover, PopoverEvents.RequestedOpen({ triggerId: null, reason: "trigger-press" }))
+        .expectMount(TrackDropdownFocus({ dropdownSelector: `[id="_1b_Filters-mantine_19_Popover-dropdown"]`, closeOnEscape: false, autofocus: false, unfocusableSelector: null, returnSelector: null, returnFocus: false }))
         .childEmit(KitPopover, PopoverEvents.RequestedClose({ reason: "escape-key" }))
         .childEmit(KitPopover, PopoverEvents.RequestedClose({ reason: "outside-press" }))
         .expect(Locator.text("log: RequestedOpenFilters")).toExist()

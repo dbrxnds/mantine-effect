@@ -17,7 +17,8 @@
  *   root's box (Mantine's `getRatingFromCoordinates`), so moving over the
  *   symbols previews the value under the pointer (`onHover`), and leaving
  *   ends the preview; a tap (`touchend` without a drag) picks the value
- *   under it and swallows the click the browser emulates after it;
+ *   under it and ignores picks for 500ms after it (the click the browser
+ *   emulates);
  * - the arrow keys move between the radios natively and preview the value;
  *   Space or Enter, or a click on a symbol, picks it.
  *
@@ -165,7 +166,9 @@ const TOUCH_MOVE_THRESHOLD = 10
 /**
  * Mantine's root handlers: mouse enter, move and leave report the value
  * under the pointer; a tap (a touch that didn't move past 10px) picks it,
- * and the click the browser emulates after the tap is swallowed.
+ * and picks in the 500ms after it are ignored. It also reports the picks
+ * by a press on a label and by Space or Enter on a radio, so they queue
+ * after a tap.
  */
 export const TrackRatingPointer = Mount.makeStream(
   "TrackRatingPointer",
@@ -176,6 +179,7 @@ export const TrackRatingPointer = Mount.makeStream(
         let current = args
         let touchStart: { x: number; y: number } | null = null
         let lastTouch = 0
+        const recentlyTapped = () => Date.now() - lastTouch < EMULATED_CLICK_TIMEOUT
         const valueAt = (x: number) => ratingFromCoordinates(x, node.getBoundingClientRect(), current)
         const offer = (message: RatingStateMessage) => Queue.offerUnsafe(queue, message)
         const listeners: Array<[string, (event: any) => void, AddEventListenerOptions?]> = [
@@ -206,13 +210,21 @@ export const TrackRatingPointer = Mount.makeStream(
               offer(RatingStateMessage.TappedSymbol({ value: valueAt(touch.clientX) }))
             }
           }],
-          // Mantine ignores a pick within 500ms of a tap: the emulated click.
-          ["click", (event: Event) => {
-            if (Date.now() - lastTouch < EMULATED_CLICK_TIMEOUT) {
-              event.stopPropagation()
-              event.preventDefault()
-            }
-          }, { capture: true }]
+          // RatingItem's label `onClick` and radio `onKeyDown`, here so they
+          // queue after a tap: Mantine ignores a pick within 500ms of a tap
+          // (the click the browser emulates), and the label still checks its
+          // radio, which previews the value.
+          ["click", (event: MouseEvent) => {
+            const label = (event.target as Element | null)?.closest?.("label")
+            if (current.readOnly || !label || !node.contains(label) || recentlyTapped()) return
+            const radio = node.ownerDocument.getElementById(label.htmlFor) as HTMLInputElement | null
+            if (radio) offer(RatingStateMessage.ClickedSymbol({ value: parseFloat(radio.value) }))
+          }],
+          ["keydown", (event: KeyboardEvent) => {
+            const radio = event.target as HTMLInputElement | null
+            if (current.readOnly || radio?.tagName !== "INPUT" || (event.key !== " " && event.key !== "Enter")) return
+            if (!recentlyTapped()) offer(RatingStateMessage.PressedSymbolKey({ value: parseFloat(radio.value) }))
+          }]
         ]
         yield* Effect.acquireRelease(
           Effect.sync(() => {
@@ -284,12 +296,11 @@ export const RatingState = Html.component({
             readOnly: p.props.readOnly
           })
         )),
+      // Space, Enter and a press on the label pick through `TrackRatingPointer` on the root.
       input: p.part("input", (b, value: number) =>
-        b.on("keydown", ({ key }) =>
-          key === " " || key === "Enter" ? RatingStateMessage.PressedSymbolKey({ value }) : undefined)
-          .on("change", RatingStateMessage.ChangedRadio({ value }))
+        b.on("change", RatingStateMessage.ChangedRadio({ value }))
           .on("blur", RatingStateMessage.BlurredRadio())),
-      label: p.part("label", (b, value: number) => b.on("click", RatingStateMessage.ClickedSymbol({ value })))
+      label: p.part("label", (b, _value: number) => b)
     }
   }
 })

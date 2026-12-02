@@ -26,19 +26,18 @@
  *     onSearchChange: (search) => Msg.UpdatedFrameworksSearch({ search })
  *   })
  *
- * Picking an option toggles it (`onChange` with the whole new list, or
- * `onMaxValues` once `maxValues` are picked); the kit clears the search after
- * a pick (`clearSearchOnChange`) and on close. Backspace in an empty field
- * removes the last value (`onRemove`, then `onChange`). The clear button
- * asks for `""`, `[]`, then sends `onClear`.
+ * Picking an option toggles it (`onChange` with the whole new list, then
+ * `onRemove` for an unpicked one, or `onMaxValues` once `maxValues` are
+ * picked); a pick empties the search (`clearSearchOnChange`), and so does a
+ * blur. Backspace in an empty field removes the last value (`onRemove`, then
+ * `onChange`); a pill's remove button sends `onChange`, then `onRemove`. The
+ * clear button sends `onClear`, then asks for `[]` and `""`.
  *
  * Declared divergences:
  * - State ownership: `value`, `dropdownOpened` and `searchValue` are
- *   controlled (no `default*`). A pill's remove button sends one message, so
- *   it sends `onChange` with the value left out (or `onRemove(value)` when
- *   there is no `onChange`); Backspace, whose requests go through
- *   `PillsInputRequests`, sends both. `renderPill` gets the remove message
- *   in place of Mantine's `onRemove` function.
+ *   controlled (no `default*`). `renderPill` gets one remove message in
+ *   place of Mantine's `onRemove` function: `onChange` with the value left
+ *   out (or `onRemove(value)` when there is no `onChange`).
  * - Composition and popups: see `Combobox.ts` (the kit's input group is the
  *   pills box and its input the field; top-layer dropdown; a `display:
  *   contents` wrapper around the box, the dropdown and the hidden input).
@@ -225,7 +224,8 @@ export const MultiSelect = <Msg>(h: Html.H<Msg>, options: MultiSelectOptions<Msg
       Duplicated: () => undefined,
       ReachedMax: () => props.onMaxValues,
       Submitted: () => undefined,
-      RequestedOpen: () => props.onDropdownOpen
+      RequestedOpen: () => props.onDropdownOpen,
+      RequestedClose: () => undefined
     },
     view: (requests) =>
       Combobox(h, {
@@ -257,7 +257,16 @@ export const MultiSelect = <Msg>(h: Html.H<Msg>, options: MultiSelectOptions<Msg
         multiple: true,
         search,
         onSearchChange: props.onSearchChange,
-        syncSearch: props.clearSearchOnChange !== false,
+        onOptionRemove: props.onRemove,
+        resetOnClose: true,
+        resetOnSearch: true,
+        resetOnSubmit: props.clearSearchOnChange !== false,
+        clearSearchOnSubmit: props.clearSearchOnChange !== false,
+        clearFirst: true,
+        closeOnBlur: true,
+        blurSearch: "",
+        spaceToggles: !searchable && canInteract,
+        openOnFocus: searchable === true && props.openOnFocus !== false && canInteract,
         selectFirstOptionOnChange: props.selectFirstOptionOnChange,
         selectFirstOptionOnDropdownOpen: props.selectFirstOptionOnDropdownOpen,
         openOnInputClick: canInteract,
@@ -272,7 +281,12 @@ export const MultiSelect = <Msg>(h: Html.H<Msg>, options: MultiSelectOptions<Msg
             return Pill(h, {
               theme,
               withRemoveButton: !readOnly && option?.disabled !== true,
-              onRemove,
+              // Mantine's pill `onRemove`: `onChange` without it, then `onRemove`.
+              removePart: (button) =>
+                requests.remove(button as any, [
+                  PillsInputRequestsEvents.RequestedValue({ value: values.filter((v) => v !== item) }),
+                  PillsInputRequestsEvents.Removed({ value: item })
+                ]) as typeof button,
               unstyled: props.unstyled,
               disabled,
               // Mantine's PillGroup and PillsInput contexts.
@@ -319,9 +333,6 @@ export const MultiSelect = <Msg>(h: Html.H<Msg>, options: MultiSelectOptions<Msg
                   part: (field) =>
                     requests.field(field as any, {
                       keydown: (key) => {
-                        if (key.key === " " && !searchable) {
-                          return canInteract && !props.dropdownOpened ? [PillsInputRequestsEvents.RequestedOpen()] : undefined
-                        }
                         const last = values[values.length - 1]
                         if (
                           key.key === "Backspace" && search.length === 0 && last !== undefined && !key.composing && !readOnly &&
@@ -333,8 +344,7 @@ export const MultiSelect = <Msg>(h: Html.H<Msg>, options: MultiSelectOptions<Msg
                           ]
                         }
                         return undefined
-                      },
-                      blur: () => (search === "" ? undefined : [PillsInputRequestsEvents.RequestedSearch({ search: "" })])
+                      }
                     }) as any,
                   id: inputId,
                   placeholder: props.placeholder,
@@ -344,9 +354,7 @@ export const MultiSelect = <Msg>(h: Html.H<Msg>, options: MultiSelectOptions<Msg
                   disabled,
                   readOnly: readOnly || !searchable,
                   pointer: !searchable,
-                  onFocus: searchable && props.openOnFocus !== false && canInteract && !props.dropdownOpened
-                    ? props.onDropdownOpen ?? props.onFocus
-                    : props.onFocus,
+                  onFocus: props.onFocus,
                   onBlur: props.onBlur
                 })
               )
