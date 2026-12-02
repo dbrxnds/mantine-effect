@@ -10,7 +10,7 @@ source: components/MaskInput.ts
 
 ## Usage
 
-`MaskInput` is a wrapper around [useMask](/hooks/use-mask) hook. It supports all mask options
+`MaskInput` is a wrapper around [useMask](https://mantine.dev/hooks/use-mask/) hook. It supports all mask options
 and standard input options (label, description, error, etc.). The `mask` string defines the expected
 format, see [mask pattern syntax](#mask-pattern-syntax).
 
@@ -77,7 +77,7 @@ clear the input.
 
 ## With use-form
 
-Mantine's example passes the initial value to [use-form](/form/use-form) with `defaultValue`
+Mantine's example passes the initial value to [use-form](https://mantine.dev/form/use-form/) with `defaultValue`
 and writes the raw (unmasked) value to the form state in `onChangeRaw`:
 
 ::Demo{id="with-use-form"}

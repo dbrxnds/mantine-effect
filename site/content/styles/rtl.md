@@ -64,7 +64,7 @@ while it is shown; try the slider's keyboard navigation in both directions:
 
 ## rtl mixin
 
-With [postcss-preset-mantine](/styles/postcss-preset), Mantine's docs use the `rtl` mixin in `.css` files.
+With [postcss-preset-mantine](https://mantine.dev/styles/postcss-preset/), Mantine's docs use the `rtl` mixin in `.css` files.
 Without PostCSS, write what it compiles to, a selector on the `dir` attribute:
 
 ::Demo{id="rtl-mixin"}

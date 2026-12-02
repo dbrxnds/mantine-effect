@@ -34,7 +34,7 @@ source: components/Flex.ts
 
 The `Flex` component is an alternative to [Group](/core/group/) and [Stack](/core/stack/).
 `Flex` is more flexible – it allows creating both horizontal and vertical flexbox layouts, but requires more configuration.
-Unlike [Group](/core/group/) and [Stack](/core/stack/), `Flex` is [polymorphic](/guides/polymorphic/) and supports responsive options.
+Unlike [Group](/core/group/) and [Stack](/core/stack/), `Flex` is [polymorphic](https://mantine.dev/guides/polymorphic/) and supports responsive options.
 
 |  | Group | Stack | Flex |
 | --- | --- | --- | --- |

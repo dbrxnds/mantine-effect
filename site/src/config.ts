@@ -10,3 +10,5 @@ export const REPOSITORY = "https://github.com/dbrxnds/mantine-effect"
 export const DOCS_URL = "https://dbrxnds.github.io/mantine-effect"
 export const sourceHref = (file: string) => `${REPOSITORY}/blob/main/${file}`
 export const mantineHref = (path: string) => `https://mantine.dev/${path.replace(/^\/+/, "")}`
+/** GitHub's editor for a docs page: mantine.dev's "Edit this page". */
+export const editHref = (path: string) => `${REPOSITORY}/edit/main/site/content/${path}.md`

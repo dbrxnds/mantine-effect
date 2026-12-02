@@ -1,22 +1,22 @@
 /**
- * One docs page, as mantine.dev's `MdxPage`: the header (title, description,
- * import, source and Mantine links), then the Documentation, Props and Styles
- * API tabs, with a table of contents beside the documentation.
+ * One docs page, as mantine.dev's `MdxPage`: `MdxPageHeader` (title,
+ * description and links), then `MdxTabs` (Documentation, Props and Styles API,
+ * with the table of contents beside the documentation) or, for a page with no
+ * props, `MdxRawContent`. `MdxSiblings` links the previous and next pages.
  *
  * Each page is its own chunk: `App.ts` loads the page's Markdown, demos and
  * their sources with `Component.lazy` and builds the page with `makeDocPage`.
  */
-import { Head, UiSchema } from "@effect/ui"
+import { Head, UiSchema, type View } from "@effect/ui"
 import { Html, HtmlHead, Markdown } from "@effect/ui/html"
 import { Schema } from "effect"
 import {
   Alert,
   Anchor,
-  Badge,
   Code,
-  Stack,
   Table,
   TableOfContents,
+  TableScrollContainer,
   TableTbody,
   TableTd,
   TableTh,
@@ -24,16 +24,30 @@ import {
   TableTr,
   Tabs,
   Text,
+  TextInput,
   Title
 } from "mantine-effect"
-import { GithubLogoIcon, InfoIcon, WarningIcon } from "#icons"
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  BookOpenIcon,
+  CodeIcon,
+  FileTextIcon,
+  InfoIcon,
+  MagnifyingGlassIcon,
+  PencilSimpleIcon,
+  SlidersHorizontalIcon,
+  WarningIcon
+} from "#icons"
 import type { PageEntry } from "virtual:docs-pages"
-import { mantineHref, sourceHref } from "../config.ts"
+import { editHref, mantineHref, sourceHref } from "../config.ts"
+import { siblings, navTitle } from "../nav.ts"
+import { pageHref } from "../routes.ts"
 import { propsTables } from "../generated/props.ts"
 import { stylesApiData } from "../generated/stylesApi.ts"
-import { CodeHighlight } from "./CodeHighlight.ts"
 import { type DemoModule, DemoView } from "./Demo.ts"
 import { docsViews, slugify } from "./markdown.ts"
+import { GithubMark, NpmMark } from "./marks.ts"
 
 export interface LoadedPage {
   readonly entry: PageEntry
@@ -72,25 +86,72 @@ const sharedView = <Msg>(
 }
 
 // ---------------------------------------------------------------------------
-// Props and Styles API tables
+// Props and Styles API tables, as mantine.dev's PropsTable and StylesApiTable
 // ---------------------------------------------------------------------------
 
-const table = { withTableBorder: true, verticalSpacing: "xs", horizontalSpacing: "sm" } as const
+/** mantine.dev's `TableInlineCode`. */
+const inlineCode = <Msg>(h: Html.H<Msg>, text: string) => h.span.class("docs-table-code").children(text)
 
-const dataTable = <Msg>(h: Html.H<Msg>, head: ReadonlyArray<string>, rows: ReadonlyArray<ReadonlyArray<unknown>>) =>
-  h.div.class("docs-table").children(
-    Table(h, table).children(
-      TableThead(h, { table }).children(
-        TableTr(h, { table }).children(...head.map((cell) => TableTh(h, { table }).children(cell)))
-      ),
-      TableTbody(h, { table }).children(
-        ...rows.map((row) => TableTr(h, { table }).children(...row.map((cell) => TableTd(h, { table }).children(cell as string))))
-      )
-    )
-  )
-
+/** Text with `code` spans, as mantine.dev's `HtmlText` draws a description's `<code>`. */
 const inline = <Msg>(h: Html.H<Msg>, text: string) =>
   text.split(/(`[^`]+`)/g).map((part) => (part.startsWith("`") && part.endsWith("`") ? Code(h).children(part.slice(1, -1)) : part))
+
+const fixedTable = <Msg>(
+  h: Html.H<Msg>,
+  head: ReadonlyArray<string>,
+  rows: ReadonlyArray<View.Input<Msg>>,
+  fixed = true
+) =>
+  TableScrollContainer(h, {
+    minWidth: 800,
+    type: "native",
+    children: Table(h, fixed ? { layout: "fixed" } : {}).children(
+      TableThead(h).children(
+        TableTr(h).children(
+          ...head.map((cell, index) =>
+            TableTh(h, fixed && index === 0 ? { w: 210 } : fixed && index === 1 ? { w: 310 } : {}).children(cell)
+          )
+        )
+      ),
+      TableTbody(h).children(...rows)
+    )
+  })
+
+/** Splits Mantine's `@default x` (the port's JSDoc keeps it) off a description. */
+const splitDefault = (description: string) => {
+  const match = /\s*@default\s+([\s\S]+)$/.exec(description)
+  return match === null
+    ? { text: description, defaultValue: undefined }
+    : { text: description.slice(0, match.index), defaultValue: match[1]!.trim() }
+}
+
+const matchesQuery = (query: string, ...fields: ReadonlyArray<string>) => {
+  const q = query.trim().toLowerCase()
+  return q === "" || fields.some((field) => field.toLowerCase().includes(q))
+}
+
+const propRows = <Msg>(h: Html.H<Msg>, component: string, query: string) => {
+  const doc = propsTables[component]
+  if (doc === undefined) return []
+  return doc.props
+    .filter((prop) => matchesQuery(query, prop.name, prop.type, prop.description ?? ""))
+    .map((prop) => {
+      const { text, defaultValue } = splitDefault(prop.description ?? "")
+      return TableTr(h).children(
+        TableTd(h, { style: { whiteSpace: "nowrap" } }).children(
+          h.span.class("docs-prop-name").attr("title", prop.name).children(prop.name),
+          prop.required ? Text(h, { component: "sup", c: "red" }).children(" *") : null
+        ),
+        TableTd(h).children(inlineCode(h, prop.type)),
+        TableTd(h).children(
+          Text(h, { fz: "sm", component: "span", display: "block" }).children(...inline(h, text)),
+          defaultValue === undefined
+            ? null
+            : Text(h, { fz: "sm", component: "span", display: "block" }).children("Default value: ", Code(h).children(defaultValue))
+        )
+      )
+    })
+}
 
 const BASE_PROPS: Record<string, string> = {
   BoxProps: "style props (`m`, `p`, `c`, `bg`, `w`, `h`…) and `className`, `style`, `hiddenFrom`, `visibleFrom`, `mod`",
@@ -99,74 +160,105 @@ const BASE_PROPS: Record<string, string> = {
   PolymorphicProps: "`component` and `renderRoot`, which change the root element"
 }
 
-export const PropsTableView = <Msg>(h: Html.H<Msg>, component: string) => {
+const basesNote = <Msg>(h: Html.H<Msg>, component: string) => {
   const doc = propsTables[component]
-  if (doc === undefined) return Text(h, { c: "dimmed" }).children(`No props table for ${component}.`)
-  const bases = doc.extends.filter((name) => BASE_PROPS[name] !== undefined)
-  return Stack(h, { gap: "xs", mb: "xl" }).children(
-    Title(h, { order: 3, attributes: { root: { id: slugify(`${component} props`) } } }).children(`${component}Options`),
-    dataTable(
-      h,
-      ["Name", "Type", "Description"],
-      doc.props.map((prop) => [
-        h.span.children(Code(h).children(prop.name), prop.required ? h.span.class("docs-required").children(" *") : null),
-        Code(h, { className: "docs-type" }).children(prop.type),
-        h.span.children(...inline(h, prop.description ?? ""))
-      ])
-    ),
-    bases.length === 0
-      ? null
-      : Text(h, { size: "sm", c: "dimmed" }).children(
-        "Also accepts ",
-        ...bases.flatMap((name, index) => [index === 0 ? "" : "; ", ...inline(h, BASE_PROPS[name]!)]),
-        "."
-      ),
-    Text(h, { size: "xs", c: "dimmed" }).children(
-      "Read from ",
-      Anchor(h, { href: sourceHref(doc.file), target: "_blank", size: "xs" }).children(doc.file),
+  const bases = doc === undefined ? [] : doc.extends.filter((name) => BASE_PROPS[name] !== undefined)
+  return bases.length === 0
+    ? null
+    : Text(h, { size: "sm", c: "dimmed", className: "docs-props-bases" }).children(
+      "Also accepts ",
+      ...bases.flatMap((name, index) => [index === 0 ? "" : "; ", ...inline(h, BASE_PROPS[name]!)]),
       "."
     )
-  )
 }
 
-export const StylesApiView = <Msg>(h: Html.H<Msg>, component: string) => {
+/** A props table in the prose: `::PropsTable{component="Badge"}`. */
+export const PropsTableView = <Msg>(h: Html.H<Msg>, component: string) =>
+  propsTables[component] === undefined
+    ? Text(h, { c: "dimmed" }).children(`No props table for ${component}.`)
+    : h.div.class("docs-props-inline").children(fixedTable(h, ["Name", "Type", "Description"], propRows(h, component, "")), basesNote(h, component))
+
+const StylesTab = Schema.Literals(["selectors", "variables", "modifiers"])
+
+const stylesApiTable = <Msg>(
+  h: Html.H<Msg>,
+  component: string,
+  tab: typeof StylesTab.Type,
+  onTab: (tab: typeof StylesTab.Type) => Msg
+) => {
   const data = stylesApiData[component]
   if (data === undefined) return Text(h, { c: "dimmed" }).children(`No Styles API data for ${component}.`)
-  const vars = Object.entries(data.vars ?? {}).flatMap(([selector, entries]) =>
-    Object.entries(entries).map(([name, description]) => [selector, name, description] as const)
-  )
-  return Stack(h, { gap: "md", mb: "xl" }).children(
-    Title(h, { order: 2, attributes: { root: { id: slugify(`${component} selectors`) } } }).children(`${component} selectors`),
-    dataTable(
-      h,
-      ["Selector", "Static selector", "Description"],
-      Object.entries(data.selectors).map(([selector, description]) => [
-        Code(h).children(selector),
-        Code(h).children(`.mantine-${component}-${selector}`),
-        h.span.children(...inline(h, description))
-      ])
-    ),
-    vars.length === 0 ? null : Title(h, { order: 2 }).children(`${component} CSS variables`),
-    vars.length === 0
-      ? null
-      : dataTable(
-        h,
-        ["Selector", "Variable", "Description"],
-        vars.map(([selector, name, description]) => [Code(h).children(selector), Code(h).children(name), h.span.children(...inline(h, description))])
-      ),
-    (data.modifiers ?? []).length === 0 ? null : Title(h, { order: 2 }).children(`${component} data attributes`),
-    (data.modifiers ?? []).length === 0
-      ? null
-      : dataTable(
-        h,
-        ["Selector", "Attribute", "Condition", "Value"],
-        (data.modifiers ?? []).map((modifier) => [
-          Code(h).children(Array.isArray(modifier.selector) ? modifier.selector.join(", ") : String(modifier.selector)),
-          Code(h).children(modifier.modifier),
-          h.span.children(...inline(h, modifier.condition ?? "–")),
-          h.span.children(...inline(h, modifier.value ?? "–"))
-        ])
-      )
+  const vars = Object.entries(data.vars ?? {})
+  const modifiers = data.modifiers ?? []
+  const hasConditions = modifiers.some((modifier) => modifier.condition !== undefined)
+  const hasValues = modifiers.some((modifier) => modifier.value !== undefined)
+  return h.div.class("docs-styles-group").children(
+    Title(h, { order: 3, className: "docs-styles-title" }).children(`${component} Styles API`),
+    Tabs(h, {
+      key: `styles-${component}`,
+      value: tab,
+      onChange: (value) => onTab((value ?? "selectors") as typeof StylesTab.Type),
+      variant: "pills",
+      radius: "md",
+      tabs: [
+        { value: "selectors" },
+        ...(vars.length === 0 ? [] : [{ value: "variables" }]),
+        ...(modifiers.length === 0 ? [] : [{ value: "modifiers" }])
+      ],
+      view: (tabs) => [
+        tabs.list({ mod: { "with-radius": true } }).children(
+          tabs.tab({ value: "selectors", className: "docs-styles-tab" }).children("Selectors"),
+          vars.length === 0 ? null : tabs.tab({ value: "variables", className: "docs-styles-tab" }).children("CSS variables"),
+          modifiers.length === 0 ? null : tabs.tab({ value: "modifiers", className: "docs-styles-tab" }).children("Data attributes")
+        ),
+        tabs.panel({ value: "selectors", className: "docs-styles-panel" }).children(
+          fixedTable(
+            h,
+            ["Selector", "Static selector", "Description"],
+            Object.entries(data.selectors).map(([selector, description]) =>
+              TableTr(h).children(
+                TableTd(h).children(selector),
+                TableTd(h).children(inlineCode(h, `.mantine-${component}-${selector}`)),
+                TableTd(h).children(...inline(h, description))
+              )
+            )
+          )
+        ),
+        vars.length === 0
+          ? null
+          : tabs.panel({ value: "variables", className: "docs-styles-panel" }).children(
+            fixedTable(
+              h,
+              ["Selector", "Variable", "Description"],
+              vars.flatMap(([selector, entries]) =>
+                Object.entries(entries).map(([name, description], index) =>
+                  TableTr(h).children(
+                    index === 0 ? TableTd(h, { attributes: { td: { rowspan: String(Object.keys(entries).length) } } }).children(selector) : null,
+                    TableTd(h).children(inlineCode(h, name)),
+                    TableTd(h).children(...inline(h, description))
+                  )
+                )
+              )
+            )
+          ),
+        modifiers.length === 0
+          ? null
+          : tabs.panel({ value: "modifiers", className: "docs-styles-panel" }).children(
+            fixedTable(
+              h,
+              ["Selector", "Attribute", ...(hasConditions ? ["Condition"] : []), ...(hasValues ? ["Value"] : [])],
+              modifiers.map((modifier) =>
+                TableTr(h).children(
+                  TableTd(h).children(Array.isArray(modifier.selector) ? modifier.selector.join(", ") : String(modifier.selector)),
+                  TableTd(h).children(inlineCode(h, modifier.modifier)),
+                  hasConditions ? TableTd(h).children(...inline(h, modifier.condition ?? "–")) : null,
+                  hasValues ? TableTd(h).children(...inline(h, modifier.value ?? "–")) : null
+                )
+              )
+            )
+          )
+      ]
+    })
   )
 }
 
@@ -177,31 +269,70 @@ export const StylesApiView = <Msg>(h: Html.H<Msg>, component: string) => {
 const DocTab = Schema.Literals(["docs", "props", "styles-api"])
 
 const DocPageMessage = UiSchema.TaggedEnum({
-  SelectedTab: { tab: DocTab }
+  SelectedTab: { tab: DocTab },
+  ChangedPropsQuery: { query: Schema.String },
+  SelectedStylesTab: { component: Schema.String, tab: StylesTab }
 })
 
 const list = (value: string | undefined) =>
   (value ?? "").split(",").map((part) => part.trim()).filter((part) => part !== "")
 
-const headerRow = <Msg>(h: Html.H<Msg>, label: string, value: unknown) =>
-  h.div.class("docs-header-row").children(
-    Text(h, { size: "sm", c: "dimmed", className: "docs-header-label" }).children(label),
-    h.div.class("docs-header-value").children(value as string)
+/** mantine.dev's `LinkItem` in `MdxPageHeader`. */
+const linkItem = <Msg>(h: Html.H<Msg>, label: string, icon: View.Input<Msg>, link: string, text: string) =>
+  h.div.class("docs-page-header-item").children(
+    Text(h, { fz: "sm", className: "docs-page-header-label" }).children(label),
+    h.div.class("docs-page-header-link-wrapper").children(
+      Anchor(h, { href: link, fz: "sm", className: "docs-page-header-link", target: "_blank", rel: "noopener noreferrer" }).children(
+        h.div.class("docs-page-header-icon").children(icon),
+        text
+      )
+    )
   )
+
+/** mantine.dev's `MdxSiblings`. */
+const pageSiblings = <Msg>(h: Html.H<Msg>, path: string) => {
+  const { prev, next } = siblings(path)
+  return h.div.class("docs-siblings").children(
+    prev === undefined
+      ? h.span
+      : h.a.class("docs-sibling").attr("href", pageHref(prev.path)).children(
+        ArrowLeftIcon(h, { className: "docs-sibling-icon" }),
+        Text(h, { className: "docs-sibling-title" }).children(navTitle(prev))
+      ),
+    next === undefined
+      ? null
+      : h.a.class("docs-sibling").attr("href", pageHref(next.path)).children(
+        Text(h, { className: "docs-sibling-title" }).children(navTitle(next)),
+        ArrowRightIcon(h, { className: "docs-sibling-icon" })
+      )
+  )
+}
+
+/** Pages mantine.dev shows without its header (`hideHeader` in its data). */
+const HIDE_HEADER = new Set(["core/package"])
 
 export const makeDocPage = (page: LoadedPage) => {
   const { entry, demos, sources } = page
   const document = Markdown.decodeDocument(page.document)
   const props = list(entry.props)
   const styles = list(entry.styles)
-  const imports = props.length === 0 ? [] : [props[0]!]
+  const withTabs = props.length > 0 || styles.length > 0
   return Html.component({
     name: "DocPage",
-    model: Schema.Struct({ tab: DocTab }),
+    model: Schema.Struct({
+      tab: DocTab,
+      propsQuery: Schema.String,
+      stylesTabs: Schema.Record(Schema.String, StylesTab)
+    }),
     message: DocPageMessage
   }).make({
-    init: () => ({ tab: "docs" as const }),
-    update: ($, message) => DocPageMessage.match(message, { SelectedTab: ({ tab }) => $.evolve({ tab }) }),
+    init: () => ({ tab: "docs" as const, propsQuery: "", stylesTabs: {} }),
+    update: ($, message) =>
+      DocPageMessage.match(message, {
+        SelectedTab: ({ tab }) => $.evolve({ tab }),
+        ChangedPropsQuery: ({ query }) => $.evolve({ propsQuery: query }),
+        SelectedStylesTab: ({ component, tab }) => $.evolve({ stylesTabs: (tabs) => ({ ...tabs, [component]: tab }) })
+      }),
     head: () => [Head.title(entry.title), HtmlHead.meta({ name: "description", content: entry.description })],
     view: (h, model) => {
       type Msg = typeof DocPageMessage.Type
@@ -211,8 +342,9 @@ export const makeDocPage = (page: LoadedPage) => {
         StylesApiSelectors: (h, attributes, _content, occurrence) => sharedView(h, "StylesApiSelectors", attributes, occurrence, islands),
         Polymorphic: (h, attributes, _content, occurrence) => sharedView(h, "Polymorphic", attributes, occurrence, islands),
         GetElementRef: (h, attributes, _content, occurrence) => sharedView(h, "GetElementRef", attributes, occurrence, islands),
-        AutoContrast: (h, attributes, _content, occurrence) => sharedView(h, // Mantine's `withVariant={false}`: the component has no filled-only limit.
-          attributes.withVariant === "false" ? "AutoContrastAllVariants" : "AutoContrast", attributes, occurrence, islands),
+        AutoContrast: (h, attributes, _content, occurrence) =>
+          // Mantine's `withVariant={false}`: the component has no filled-only limit.
+          sharedView(h, attributes.withVariant === "false" ? "AutoContrastAllVariants" : "AutoContrast", attributes, occurrence, islands),
         Gradient: (h, attributes, _content, occurrence) => sharedView(h, "Gradient", attributes, occurrence, islands),
         InputFeatures: (h, attributes, _content, occurrence) => sharedView(h, "InputFeatures", { element: "input", ...attributes }, occurrence, islands),
         InputAccessibility: (h, attributes, _content, occurrence) => sharedView(h, "InputAccessibility", attributes, occurrence, islands),
@@ -227,97 +359,186 @@ export const makeDocPage = (page: LoadedPage) => {
         TargetComponent: (h, attributes, _content, occurrence) => sharedView(h, "TargetComponent", attributes, occurrence, islands),
         FlexboxGapSupport: (h, attributes, _content, occurrence) => sharedView(h, "FlexboxGapSupport", attributes, occurrence, islands),
         PropsTable: (h, { component = "" }) => PropsTableView(h, component),
+        // mantine.dev draws a blockquote as `MdxInfo`; the port's notes are the same callout.
         Note: (h, { tone, title }, content) =>
           Alert(h, {
             className: "docs-note",
             variant: "light",
+            radius: "md",
             color: tone === "warning" ? "orange" : tone === "port" ? "violet" : "blue",
-            icon: tone === "warning" ? WarningIcon(h, { size: 20 }) : InfoIcon(h, { size: 20 }),
+            icon: tone === "warning" ? WarningIcon(h, { size: 28 }) : InfoIcon(h, { size: 28 }),
             ...(title === undefined ? {} : { title })
           }).children(...content)
       }
 
-      const docs = h.div.class("docs-with-toc").children(
-        h.div.class("docs-content").attr("id", "docs-content").children(
-          ...Markdown.viewBlocks(h, document, { views: docsViews<Msg>(), islands })
-        ),
-        h.nav.class("docs-toc").attr("aria-label", "On this page").children(
-          Text(h, { size: "sm", fw: 600, mb: "xs" }).children("On this page"),
-          TableOfContents(h, {
-            key: `toc-${entry.path}`,
-            variant: "light",
-            size: "sm",
-            radius: "sm",
-            minDepthToOffset: 2,
-            depthOffset: 16,
-            scrollSpyOptions: { selector: "#docs-content :is(h2, h3).docs-heading", scrollHost: "#docs-scroll", offset: 80 },
-            getControlProps: ({ data }) => ({
-              children: data.value,
-              component: h.a.attr("href", `#${data.id}`),
-              scrollIntoView: { behavior: "smooth", block: "start" }
-            })
-          })
+      const tableOfContents = (withTabsAbove: boolean) =>
+        h.nav.class("docs-toc").attr("data-with-tabs", withTabsAbove ? "true" : undefined).attr("aria-label", "Table of contents").children(
+          h.div.class("docs-toc-inner").children(
+            Text(h, { className: "docs-toc-title" }).children("Table of contents"),
+            h.div.class("docs-toc-scroll").children(
+              TableOfContents(h, {
+                key: `toc-${entry.path}`,
+                variant: "none",
+                size: "sm",
+                radius: "sm",
+                minDepthToOffset: 2,
+                depthOffset: 20,
+                className: "docs-toc-items",
+                scrollSpyOptions: { selector: "#mdx :is(h2, h3).docs-heading", scrollHost: "#docs-scroll", offset: 100 },
+                getControlProps: ({ data }) => ({
+                  children: data.value,
+                  className: "docs-toc-link",
+                  component: h.a.attr("href", `#${data.id}`),
+                  scrollIntoView: { behavior: "smooth", block: "start" }
+                })
+              }),
+              withTabsAbove
+                ? null
+                : h.a.class("docs-toc-edit").attr("href", editHref(entry.path)).attr("target", "_blank").attr("rel", "noopener noreferrer").children(
+                  PencilSimpleIcon(h, { size: 18, className: "docs-toc-edit-icon" }),
+                  h.span.children("Edit this page")
+                )
+            )
+          )
         )
-      )
 
-      return h.article.class("docs-page").children(
-        h.header.class("docs-header").children(
-          Title(h, { order: 1, className: "docs-title" }).children(entry.title),
-          Text(h, { size: "lg", c: "dimmed", mb: "lg" }).children(entry.description),
-          imports.length === 0
-            ? null
-            : headerRow(h, "Import", CodeHighlight(h, { code: `import { ${imports.join(", ")} } from "mantine-effect"`, key: "import", language: "ts" })),
-          entry.source === undefined
-            ? null
-            : headerRow(
-              h,
-              "Source",
-              Anchor(h, { href: sourceHref(`src/${entry.source}`), target: "_blank", size: "sm" }).children(
-                h.span.class("docs-inline-icon").children(GithubLogoIcon(h, { size: 16 }), `src/${entry.source}`)
+      const body = [
+        ...Markdown.viewBlocks(h, document, { views: docsViews<Msg>(), islands }),
+        pageSiblings(h, entry.path)
+      ]
+
+      const header = HIDE_HEADER.has(entry.path)
+        ? null
+        : h.div.class("docs-page-header").attr("data-with-tabs", withTabs ? "true" : undefined).children(
+          h.div.class("docs-page-header-inner").attr("data-with-tabs", withTabs ? "true" : undefined).children(
+            Title(h, { className: "docs-page-title" }).children(entry.title),
+            Text(h, { className: "docs-page-description" }).children(entry.description),
+            entry.source === undefined
+              ? null
+              : linkItem(h, "Source", GithubMark(h, 14), sourceHref(`src/${entry.source}`), "View source code"),
+            entry.upstream === undefined
+              ? null
+              : linkItem(h, "Mantine", BookOpenIcon(h, { size: 14 }), mantineHref(entry.upstream), "Original documentation"),
+            withTabs ? linkItem(h, "Docs", PencilSimpleIcon(h, { size: 14 }), editHref(entry.path), "Edit this page") : null,
+            entry.source === undefined && !withTabs
+              ? null
+              : linkItem(
+                h,
+                "Package",
+                NpmMark(h, 14),
+                `https://www.npmjs.com/package/${entry.package ?? "@mantine/core"}`,
+                entry.package ?? "@mantine/core"
               )
-            ),
-          entry.upstream === undefined
-            ? null
-            : headerRow(
-              h,
-              "Mantine",
-              Anchor(h, { href: mantineHref(entry.upstream), target: "_blank", size: "sm" }).children(
-                `mantine.dev/${entry.upstream}`
-              )
-            ),
-          headerRow(h, "Package", Badge(h, { variant: "light", color: "gray", radius: "sm", tt: "none" }).children(entry.package ?? "@mantine/core"))
-        ),
-        props.length === 0 && styles.length === 0
-          ? docs
-          : Tabs(h, {
+          )
+        )
+
+      if (!withTabs) {
+        // mantine.dev's `MdxRawContent`.
+        return h.div.class("docs-page").children(
+          header,
+          h.div.class("docs-page-base").children(
+            h.div.class("docs-raw-wrapper").children(
+              h.div.class("docs-raw-container").attr("id", "mdx").children(...body),
+              h.div.class("docs-raw-toc").children(tableOfContents(false))
+            )
+          )
+        )
+      }
+
+      const tabIcon = (icon: View.Input<Msg>) => h.span.class("docs-tab-icon").children(icon)
+      const stylesTab = (component: string) => model.stylesTabs[component] ?? "selectors"
+
+      return h.div.class("docs-page").children(
+        header,
+        h.div.class("docs-page-base").children(
+          Tabs(h, {
             key: `tabs-${entry.path}`,
             value: model.tab,
             onChange: (tab) => DocPageMessage.SelectedTab({ tab: (tab ?? "docs") as typeof DocTab.Type }),
-            variant: "outline",
+            variant: "pills",
+            radius: "md",
+            keepMounted: false,
             tabs: [
               { value: "docs" },
               ...(props.length === 0 ? [] : [{ value: "props" }]),
               ...(styles.length === 0 ? [] : [{ value: "styles-api" }])
             ],
             view: (tabs) => [
-              tabs.list({ className: "docs-tabs-list" }).children(
-                tabs.tab({ value: "docs" }).children("Documentation"),
-                props.length === 0 ? null : tabs.tab({ value: "props" }).children("Props"),
-                styles.length === 0 ? null : tabs.tab({ value: "styles-api" }).children("Styles API")
+              h.div.class("docs-tabs-wrapper").children(
+                tabs.list().children(
+                  tabs.tab({ value: "docs", className: "docs-tab" }).children(
+                    h.div.class("docs-tab-inner").children(tabIcon(FileTextIcon(h, { size: 20 })), "Documentation")
+                  ),
+                  props.length === 0
+                    ? null
+                    : tabs.tab({ value: "props", className: "docs-tab" }).children(
+                      h.div.class("docs-tab-inner").children(tabIcon(CodeIcon(h, { size: 20 })), "Props")
+                    ),
+                  styles.length === 0
+                    ? null
+                    : tabs.tab({ value: "styles-api", className: "docs-tab" }).children(
+                      h.div.class("docs-tab-inner").children(tabIcon(SlidersHorizontalIcon(h, { size: 20 })), "Styles API")
+                    )
+                )
               ),
-              tabs.panel({ value: "docs", className: "docs-panel" }).children(docs),
+              tabs.panel({ value: "docs" }).children(
+                h.div.class("docs-content-wrapper").children(
+                  h.div.class("docs-tab-main").attr("id", "mdx").attr("data-with-toc", "true").children(...body),
+                  h.div.class("docs-tab-toc").children(tableOfContents(true))
+                )
+              ),
               props.length === 0
                 ? null
-                : tabs.panel({ value: "props", className: "docs-panel" }).children(...props.map((name) => PropsTableView(h, name))),
+                : tabs.panel({ value: "props" }).children(
+                  h.div.class("docs-tab-content").children(
+                    h.div.class("docs-props-list").children(
+                      TextInput(h, {
+                        className: "docs-props-search",
+                        value: model.propsQuery,
+                        onChange: (query) => DocPageMessage.ChangedPropsQuery({ query }),
+                        leftSection: MagnifyingGlassIcon(h, { size: 22, className: "docs-props-search-icon" }),
+                        placeholder: "Search props",
+                        radius: "md",
+                        size: "lg",
+                        pt: 7,
+                        attributes: { input: { "aria-label": "Search props" } }
+                      }),
+                      ...props.map((name) => {
+                        const rows = propRows(h, name, model.propsQuery)
+                        return rows.length === 0
+                          ? null
+                          : h.div.class("docs-props-section").children(
+                            Title(h, { order: 2, className: "docs-props-title", attributes: { root: { id: slugify(`${name} props`) } } }).children(
+                              `${name} props`
+                            ),
+                            fixedTable(h, ["Name", "Type", "Description"], rows),
+                            basesNote(h, name)
+                          )
+                      }),
+                      props.every((name) => propRows(h, name, model.propsQuery).length === 0)
+                        ? Text(h, { className: "docs-props-nothing" }).children("Nothing found...")
+                        : null
+                    )
+                  )
+                ),
               styles.length === 0
                 ? null
-                : tabs.panel({ value: "styles-api", className: "docs-panel" }).children(
-                  sharedView(h, "StylesApiIntro", { component: styles[0]! }),
-                  ...styles.map((name) => StylesApiView(h, name))
+                : tabs.panel({ value: "styles-api" }).children(
+                  h.div.class("docs-tab-content").children(
+                    h.div.class("docs-styles-header").children(
+                      Title(h, { order: 2, className: "docs-styles-main-title" }).children("Styles API"),
+                      sharedView(h, "StylesApiIntro", { component: styles[0]! })
+                    ),
+                    ...styles.map((name) =>
+                      stylesApiTable(h, name, stylesTab(name), (tab) => DocPageMessage.SelectedStylesTab({ component: name, tab }))
+                    )
+                  )
                 )
             ]
           })
+        )
       )
     }
   })
 }
+

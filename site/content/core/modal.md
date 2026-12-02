@@ -49,7 +49,7 @@ when the `fullScreen` option is set:
 ::Demo{id="full-screen"}
 
 To switch Modal to fullscreen on devices with small screens only, follow a media query in the Model, as
-Mantine's [use-media-query](/hooks/use-media-query/) hook does. The `size` option is ignored if the `fullScreen` option is set:
+Mantine's [use-media-query](https://mantine.dev/hooks/use-media-query/) hook does. The `size` option is ignored if the `fullScreen` option is set:
 
 ::Demo{id="full-screen-mobile"}
 

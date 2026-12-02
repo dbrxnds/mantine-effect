@@ -1,13 +1,26 @@
-import { createMantine, type MantineColorShade } from "mantine-effect"
+import { createMantine, type MantineColorShade, MantineStyles, themeCss } from "mantine-effect"
 import type { ConfiguratorDemo } from "../../../src/doc/Demo.ts"
+
+// mantine.dev scopes this demo's theme to its root with `cssVariablesSelector`, so
+// the rest of the page keeps its shade. The demo does the same: the theme's
+// variables are written for `#primary-shade-demo-root`, under the page's color scheme.
+const ROOT = "primary-shade-demo-root"
+
+const scopedCss = (shade: MantineColorShade) =>
+  themeCss(createMantine({ primaryShade: shade }).theme, { cssVariablesSelector: `#${ROOT}` })
+    .replace(/#primary-shade-demo-root(\[data-mantine-color-scheme="\w+"\])/g, `$1 #${ROOT}`)
 
 export const configurator: ConfiguratorDemo = {
   render: (h, props) => {
-    const { Button, Group } = createMantine({ primaryShade: props.primaryShade as MantineColorShade })
-    return Group(h).children(
-      Button(h).children("Filled"),
-      Button(h, { variant: "light" }).children("Light"),
-      Button(h, { variant: "outline" }).children("Outline")
+    const shade = props.primaryShade as MantineColorShade
+    const { Button, Group } = createMantine({ primaryShade: shade })
+    return h.div.attr("id", ROOT).children(
+      MantineStyles(h, scopedCss(shade)),
+      Group(h).children(
+        Button(h).children("Filled"),
+        Button(h, { variant: "light" }).children("Light"),
+        Button(h, { variant: "outline" }).children("Outline")
+      )
     )
   },
   code: (props) => `

@@ -7,6 +7,8 @@ export const configurator: ConfiguratorDemo = {
       ...props,
       data: ["React", "Angular", "Svelte", "Vue"],
       dropdownOpened: true,
+      // Always open: drawn in place, so it doesn't hide the docs page from screen readers.
+      comboboxProps: { withinPortal: false },
       value: "React",
       children: (combobox) =>
         Button(h, { component: ComboboxPopoverTarget(combobox, h.button), variant: "default", miw: 200, mb: 150 })

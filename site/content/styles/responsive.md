@@ -101,7 +101,7 @@ based on media queries with `className` or the `hiddenFrom`/`visibleFrom` option
 
 ## use-media-query hook
 
-In Mantine, the [use-media-query hook](/hooks/use-media-query) changes some of a component's props
+In Mantine, the [use-media-query hook](https://mantine.dev/hooks/use-media-query/) changes some of a component's props
 based on a media query. With server-side rendering, this may cause a hydration mismatch, so it is best
 used for components that aren't rendered on the server (modals, tooltips, etc.).
 

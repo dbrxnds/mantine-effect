@@ -112,7 +112,7 @@ px("10rem") // -> 160
 
 ## rem/em functions in css files
 
-With [postcss-preset-mantine](/styles/postcss-preset), Mantine's docs use `rem()` and `em()` functions in CSS files.
+With [postcss-preset-mantine](https://mantine.dev/styles/postcss-preset/), Mantine's docs use `rem()` and `em()` functions in CSS files.
 
 :::Note{tone="port" title="Effect UI"}
 The port uses no PostCSS, so write what those functions compile to: `rem(16px)` is
@@ -131,7 +131,7 @@ The port uses no PostCSS, so write what those functions compile to: `rem(16px)` 
 
 ## Convert px to rem automatically in css files
 
-The `autoRem` option of [postcss-preset-mantine](/styles/postcss-preset) converts `px` to `rem` in CSS files.
+The `autoRem` option of [postcss-preset-mantine](https://mantine.dev/styles/postcss-preset/) converts `px` to `rem` in CSS files.
 
 :::Note{tone="port" title="Effect UI"}
 Not available without PostCSS. You can still add `postcss-preset-mantine` to your own build for your CSS

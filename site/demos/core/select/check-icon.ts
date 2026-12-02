@@ -28,7 +28,9 @@ const SelectCheckIconDemo = Html.component({
       placeholder: "Pick value",
       value: model.value,
       onChange: (value) => Msg.PickedValue({ value }),
-      dropdownOpened: true
+      dropdownOpened: true,
+      // Always open: drawn in place, so it doesn't hide the docs page from screen readers.
+      comboboxProps: { withinPortal: false }
     })
 })
 

@@ -6,6 +6,13 @@
     <meta name="description" content="Mantine 9 ported to Effect UI: every @mantine/core component, Mantine's DOM and CSS, no React." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>mantine-effect</title>
+    <!-- Mantine's ColorSchemeScript: the saved scheme before the app starts, so a dark page doesn't flash light. -->
+    <script>
+      try {
+        var scheme = localStorage.getItem("mantine-color-scheme-value")
+        if (scheme === "light" || scheme === "dark") document.documentElement.setAttribute("data-mantine-color-scheme", scheme)
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="app"></div>

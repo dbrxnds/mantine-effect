@@ -1,6 +1,6 @@
 ## Polymorphic component
 
-`{{component}}` is a [polymorphic component](/guides/polymorphic): its default root element is `{{defaultElement}}`, but it can be changed to any other element with the `component` option, which takes a tag name:
+`{{component}}` is a [polymorphic component](https://mantine.dev/guides/polymorphic/): its default root element is `{{defaultElement}}`, but it can be changed to any other element with the `component` option, which takes a tag name:
 
 ```ts
 import { {{component}} } from "mantine-effect"

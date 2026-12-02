@@ -9,8 +9,8 @@ source: components/FocusTrap.ts
 
 ## Usage
 
-FocusTrap is a component implementation of the [use-focus-trap](/hooks/use-focus-trap/) hook.
-It is used in all Mantine components that require focus trap ([Modal](/core/modal/), [DatePicker](/dates/date-picker/), [Popover](/core/popover/), etc.).
+FocusTrap is a component implementation of the [use-focus-trap](https://mantine.dev/hooks/use-focus-trap/) hook.
+It is used in all Mantine components that require focus trap ([Modal](/core/modal/), [DatePicker](https://mantine.dev/dates/date-picker/), [Popover](/core/popover/), etc.).
 
 ::Demo{id="usage"}
 

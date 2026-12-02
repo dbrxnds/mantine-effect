@@ -114,7 +114,7 @@ Keyboard interactions when the component is focused:
 
 ## Based on use-radial-move
 
-`AngleSlider` is based on the [use-radial-move](/hooks/use-radial-move) hook.
+`AngleSlider` is based on the [use-radial-move](https://mantine.dev/hooks/use-radial-move/) hook.
 You can build a custom radial slider using this hook if you need more control over the component's behavior.
 
 :::Note{tone="port" title="Effect UI"}

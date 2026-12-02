@@ -1,0 +1,192 @@
+/*
+ * mantine.dev's demo frame: `@mantinex/demo` 9.8.3's DemoRoot, DemoArea,
+ * DemoColumns, DemoCode, StylesApiDemo and the configurator's color control
+ * (their .module.css), written against the docs' own class names.
+ */
+
+.docs-mx-root {
+  --demo-border: var(--mantine-color-gray-2);
+
+  border: 1px solid var(--demo-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+:root[data-mantine-color-scheme="dark"] .docs-mx-root {
+  --demo-border: var(--mantine-color-dark-5);
+}
+
+/* DemoArea */
+
+.docs-mx-area {
+  flex: 1;
+  position: relative;
+  z-index: 3;
+  border-top-left-radius: calc(var(--mantine-radius-md) - 1px);
+  border-top-right-radius: calc(var(--mantine-radius-md) - 1px);
+}
+
+.docs-mx-area:where([data-with-padding]) {
+  padding: var(--mantine-spacing-md);
+}
+
+.docs-mx-area[data-dimmed] {
+  background-color: var(--mantine-color-gray-0);
+}
+
+:root[data-mantine-color-scheme="dark"] .docs-mx-area[data-dimmed] {
+  background-color: var(--mantine-color-dark-8);
+}
+
+.docs-mx-area[data-centered] {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.docs-mx-area[data-striped] {
+  --stripe-color: rgba(0, 0, 0, 0.03);
+
+  border-top-left-radius: calc(var(--mantine-radius-md) - 1px);
+  background:
+    repeating-linear-gradient(45deg, transparent 0, transparent 10px, var(--stripe-color) 10px, var(--stripe-color) 12px),
+    repeating-linear-gradient(135deg, transparent 0, transparent 10px, var(--stripe-color) 10px, var(--stripe-color) 12px);
+}
+
+:root[data-mantine-color-scheme="dark"] .docs-mx-area[data-striped] {
+  --stripe-color: rgba(255, 255, 255, 0.03);
+}
+
+.docs-mx-area-inner {
+  flex: var(--demo-flex);
+  max-width: var(--demo-max-width, 100%);
+  min-height: var(--demo-min-height, unset);
+  margin-left: var(--demo-margin-y, unset);
+  margin-right: var(--demo-margin-y, unset);
+}
+
+/* DemoColumns */
+
+.docs-mx-columns-root {
+  container-type: inline-size;
+}
+
+.docs-mx-columns {
+  display: flex;
+}
+
+.docs-mx-controls {
+  flex: 0 0 250px;
+  min-width: 0;
+  border-inline-start: 1px solid var(--demo-border);
+  padding: 4px;
+  padding-bottom: var(--mantine-spacing-xs);
+}
+
+@container (max-width: 620px) {
+  .docs-mx-columns {
+    flex-direction: column;
+  }
+
+  .docs-mx-controls {
+    flex: unset;
+    border-left: none;
+    border-right: none !important;
+    border-top: 1px solid var(--demo-border);
+  }
+}
+
+.docs-mx-controls-header {
+  padding-top: calc(var(--mantine-spacing-md) - 4px);
+  margin-left: -4px;
+  margin-right: -4px;
+  border-bottom: 1px solid var(--demo-border);
+  padding-left: var(--mantine-spacing-md);
+  padding-right: var(--mantine-spacing-md);
+  padding-bottom: var(--mantine-spacing-xs);
+  margin-bottom: var(--mantine-spacing-xs);
+}
+
+/* DemoCode */
+
+.docs-mx-code {
+  border-bottom-right-radius: var(--mantine-radius-md);
+  border-bottom-left-radius: var(--mantine-radius-md);
+  overflow: hidden;
+  border-top: 1px solid var(--demo-border);
+}
+
+/* StylesApiDemo */
+
+.docs-mx-selector {
+  display: block;
+  width: 100%;
+  font-size: var(--mantine-font-size-sm);
+  padding: 6px var(--mantine-spacing-sm);
+  border-radius: var(--mantine-radius-sm);
+  cursor: help;
+}
+
+@media (hover: hover) {
+  .docs-mx-selector:hover {
+    background-color: var(--mantine-color-gray-0);
+  }
+
+  :root[data-mantine-color-scheme="dark"] .docs-mx-selector:hover {
+    background-color: var(--mantine-color-dark-6);
+  }
+}
+
+@media (hover: none) {
+  .docs-mx-selector:active {
+    background-color: var(--mantine-color-gray-0);
+  }
+
+  :root[data-mantine-color-scheme="dark"] .docs-mx-selector:active {
+    background-color: var(--mantine-color-dark-6);
+  }
+}
+
+/* The `Demo.module.css` the Styles API demo shows: `.<selector> { outline: 2px solid #fe0d45; outline-offset: -2px; }` */
+.docs-mx-hovered-selector {
+  outline: 2px solid #fe0d45;
+  outline-offset: -2px;
+}
+
+/* ConfiguratorColor.control */
+
+.docs-mx-configurator-swatch {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mantine-color-white);
+  flex: 1 0 calc(15% - 4px);
+}
+
+.docs-mx-configurator-check {
+  width: 12px;
+  height: 12px;
+}
+
+.docs-mx-configurator-color-control {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 calc(15% - 4px);
+  height: 28px;
+  border-radius: var(--mantine-radius-sm);
+  border: 1px solid var(--mantine-color-gray-5);
+}
+
+:root[data-mantine-color-scheme="dark"] .docs-mx-configurator-color-control {
+  border-color: var(--mantine-color-dark-3);
+}
+
+.docs-demo-missing {
+  padding: 16px;
+  border: 1px dashed var(--mantine-color-red-5);
+  color: var(--mantine-color-red-6);
+  border-radius: var(--mantine-radius-md);
+  margin: 16px 0;
+}

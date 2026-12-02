@@ -49,10 +49,12 @@ source: components/Badge.ts
 ```
 
 - `title`, `description`: from `mdx-*-data.ts`.
-- `group`: the sidebar group from `mdx-nav-data.ts` (Layout, Inputs, Combobox,
+- `group`: the sidebar category from `mdx-nav-data.ts` (Layout, Inputs, Combobox,
   Buttons, Navigation, Feedback, Overlays, Data display, Typography,
   Miscellaneous). Guides use Getting started, Theming or Styles; extensions
-  use Extensions.
+  use Extensions. The header section (Get started, Theming & Styles,
+  Components, Extensions) comes from the path, and `site/src/nav.ts` holds
+  mantine.dev's order of the theming and styling pages: add a new guide there.
 - `props`: the port's `<Name>Options` interfaces for the Props tab, comma
   separated (`Tabs, TabsTab, TabsPanel`). The tab is generated from them by
   `site/scripts/gen-props.mjs`, so name only interfaces that exist.
@@ -74,7 +76,10 @@ The body is Mantine's MDX, translated:
   `:::Note{tone="port" title="Effect UI"}` … `:::`. Where the port lacks a
   feature, keep the section and say so in such a note. Don't fake it in a demo.
 - Links to mantine.dev pages stay as paths (`/core/input`, `/styles/styles-api`):
-  they resolve to our page of the same path.
+  they resolve to our page of the same path. A page the site doesn't port
+  (`/hooks/*`, `/form/*`, `/dates/*`, `/guides/*`) is linked by its full URL,
+  `https://mantine.dev/hooks/use-move/`; the docs test fails on a path link
+  with no page.
 - Raw HTML and JSX are not allowed in Markdown. A table is a Markdown table.
 - `<Demo data={XDemos.name} />` → `::Demo{id="name-in-kebab-case"}`.
 - Mantine's shared components are islands with the same names and attributes:

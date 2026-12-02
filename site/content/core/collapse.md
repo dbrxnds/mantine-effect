@@ -35,7 +35,7 @@ Set the following options to control the transition:
 
 ## use-collapse hook
 
-[use-collapse](/hooks/use-collapse) is the hook version of the `Collapse` component.
+[use-collapse](https://mantine.dev/hooks/use-collapse/) is the hook version of the `Collapse` component.
 It allows more flexible usage and control over the collapse behavior.
 
 ::Demo{id="use-collapse-usage"}

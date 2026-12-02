@@ -15,7 +15,8 @@ export const stylesApi: StylesApiDemo = {
         { group: "Frontend", items: ["React", "Angular"] },
         { group: "Backend", items: ["Node.js", "Django"] }
       ],
-      comboboxProps: { middlewares: { flip: false, shift: false } },
+      // Always open: drawn in place, so it doesn't hide the docs page from screen readers.
+      comboboxProps: { middlewares: { flip: false, shift: false }, withinPortal: false },
       children: (combobox) =>
         Button(h, { component: ComboboxPopoverTarget(combobox, h.button), variant: "default", miw: 200 })
           .children("Select technology")

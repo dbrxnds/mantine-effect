@@ -20,6 +20,7 @@ import {
   Text,
   Title
 } from "mantine-effect"
+import { InfoIcon } from "#icons"
 import { CodeHighlight } from "./CodeHighlight.ts"
 
 export const inlineText = (nodes: ReadonlyArray<Markdown.Inline>): string =>
@@ -85,11 +86,8 @@ export const docsViews = <Msg>(
     const id = slugify(text)
     const order = Math.min(heading.level, 6) as 1 | 2 | 3 | 4 | 5 | 6
     return Title(h, { order, className: "docs-heading", attributes: { root: { id, "data-order": String(order) } } })
-      .children(
-        // The "#" is drawn by CSS, so the heading's text (and the table of contents) stays the title.
-        h.a.class("docs-heading-anchor").attr("href", `#${id}`).attr("aria-hidden", "true").attr("tabindex", "-1"),
-        ...content
-      )
+      // mantine.dev's `MdxTitle`: the heading's text links to the heading.
+      .children(h.a.class("docs-heading-anchor mantine-focus-auto").attr("href", `#${id}`).children(...content))
   },
   Paragraph: (h, _paragraph, content) => Text(h, { className: "docs-paragraph" }).children(...content),
   CodeBlock: (h, { language, value }, index) =>
@@ -101,7 +99,9 @@ export const docsViews = <Msg>(
   List: (h, list, items) =>
     List(h, { type: list.isOrdered ? "ordered" : "unordered", className: "docs-list", spacing: 4 }).children(...items),
   ListItem: (h, _item, blocks) => ListItem(h).children(...(blocks as ReadonlyArray<View.Content<Msg>>)),
-  Blockquote: (h, _quote, blocks) => Blockquote(h, { className: "docs-blockquote", color: "blue" }).children(...blocks),
+  // mantine.dev's `MdxInfo`.
+  Blockquote: (h, _quote, blocks) =>
+    Blockquote(h, { className: "docs-blockquote", radius: "md", icon: InfoIcon(h, { size: 28 }) }).children(...blocks),
   Table: (h, _table, header, rows) =>
     h.div.class("docs-table").children(
       Table(h, docsTable).children(

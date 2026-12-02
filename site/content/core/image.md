@@ -43,7 +43,7 @@ keyed by `src` by default: two such images with the same `src` under one parent 
 
 ## Usage with Next.js Image
 
-The `Image` component is a [polymorphic component](/guides/polymorphic), its root element can be changed with the `component` prop.
+The `Image` component is a [polymorphic component](https://mantine.dev/guides/polymorphic/), its root element can be changed with the `component` prop.
 You can use it with `next/image` and other similar components.
 
 ```tsx

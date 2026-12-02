@@ -177,7 +177,7 @@ you don't want to show to the user. Use this feature together with `restrictToMa
 
 ## Build custom slider
 
-If the `Slider` component does not meet your requirements, you can build a custom slider with the [use-move](/hooks/use-move/) hook:
+If the `Slider` component does not meet your requirements, you can build a custom slider with the [use-move](https://mantine.dev/hooks/use-move/) hook:
 
 :::Note{tone="port" title="Effect UI"}
 `@mantine/hooks` is not ported. `TrackSliderPointer`, the mount `Slider` itself uses for

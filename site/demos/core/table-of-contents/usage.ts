@@ -6,7 +6,7 @@ export const configurator: ConfiguratorDemo = {
     TableOfContents(h, {
       ...props,
       scrollSpyOptions: {
-        selector: "#docs-content :is(h1, h2, h3, h4, h5, h6)"
+        selector: "#mdx :is(h1, h2, h3, h4, h5, h6)"
       },
       getControlProps: ({ data }) => ({
         scrollIntoView: true,
@@ -19,7 +19,7 @@ import { TableOfContents } from "mantine-effect"
 const view = (h) =>
   TableOfContents(h, {
     scrollSpyOptions: {
-      selector: "#docs-content :is(h1, h2, h3, h4, h5, h6)"
+      selector: "#mdx :is(h1, h2, h3, h4, h5, h6)"
     },
     getControlProps: ({ data }) => ({
       scrollIntoView: true,

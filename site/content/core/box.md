@@ -11,7 +11,7 @@ source: components/Box.ts
 
 `Box` component is used as a base for all other components. `Box` supports the following features:
 
-- [component option](/guides/polymorphic)
+- [component option](https://mantine.dev/guides/polymorphic/)
 - [style props](/styles/style-props)
 - [style option](/styles/style)
 

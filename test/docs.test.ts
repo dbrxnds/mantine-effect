@@ -68,6 +68,23 @@ describe("docs", () => {
     }
   })
 
+  // A path link opens our page of that path, so it must exist: a mantine.dev page
+  // the site doesn't port (hooks, form, dates, guides) is linked by its full URL.
+  it("links only to pages the site has", () => {
+    const sharedDir = path.join(contentDir, "_shared")
+    const files = [
+      ...pages.map((page) => path.join(contentDir, `${page}.md`)),
+      ...fs.readdirSync(sharedDir).map((file) => path.join(sharedDir, file))
+    ]
+    const broken = files.flatMap((file) =>
+      [...fs.readFileSync(file, "utf8").matchAll(/\]\((\/[^)\s#?]*)[^)]*\)/g)]
+        .map((match) => match[1]!.replace(/^\/|\/$/g, ""))
+        .filter((target) => target !== "" && !pages.includes(target))
+        .map((target) => `${path.relative(contentDir, file)} → /${target}`)
+    )
+    assert.deepStrictEqual(broken, [])
+  })
+
   for (const page of pages) {
     describe(page, () => {
       const source = fs.readFileSync(path.join(contentDir, `${page}.md`), "utf8")

@@ -8,7 +8,7 @@ source: components/CopyButton.ts
 
 ## Usage
 
-`CopyButton` is based on the [use-clipboard](/hooks/use-clipboard/) hook.
+`CopyButton` is based on the [use-clipboard](https://mantine.dev/hooks/use-clipboard/) hook.
 Its `view` closure receives an object with the following properties:
 
 - `copied` – boolean value that indicates that a given value was recently copied to the clipboard, it resets after a given timeout (defaults to 1000ms)

@@ -87,6 +87,16 @@ ModalRoot(h, {
 })
 ```
 
+The closure returns any view, not only an array: an array is how you write several sibling parts, as JSX
+writes them side by side. A single part needs no array:
+
+```ts
+Popover(h, {
+  opened: model.opened,
+  children: (popover) => PopoverTarget(popover, Button(h).children("Toggle"))
+})
+```
+
 Where a part needs its parent's options, it takes the parent's context as its first argument, as
 `ModalTitle(modal)` does. Some components take an `items` list up front, where the headless component under
 them needs it.

@@ -70,6 +70,6 @@ are Mantine's.
 
 The `Loader` supports the `children` option. If you pass anything to `children`, it will be rendered
 instead of the loader. This is useful when you want to control the `Loader` representation
-in components that use `loaderProps`, for example [Button](/core/button/), [LoadingOverlay](/core/loading-overlay/), [Dropzone](/x/dropzone/).
+in components that use `loaderProps`, for example [Button](/core/button/), [LoadingOverlay](/core/loading-overlay/), [Dropzone](https://mantine.dev/x/dropzone/).
 
 ::Demo{id="custom-loader"}

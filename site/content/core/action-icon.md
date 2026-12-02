@@ -23,7 +23,7 @@ Mantine's `onClick` is `onPress`, the message a press sends. `ActionIcon` return
 ## Size
 
 You can use any valid CSS value in the `size` option, which is used to set the `width`, `min-width`, `min-height` and `height`
-properties. Note that the `size` option does not control the child [icon](/guides/icons) size – you need to
+properties. Note that the `size` option does not control the child [icon](https://mantine.dev/guides/icons/) size – you need to
 set it manually on the icon component. When `size` is a number, the value is treated as `px` units and
 converted to [rem](/styles/rem) units.
 

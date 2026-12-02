@@ -53,7 +53,7 @@ const view = (h, model) => [
 
 ## Checkbox with @mantine/form
 
-Example of using `Checkbox` with [@mantine/form](/form/use-form):
+Example of using `Checkbox` with [@mantine/form](https://mantine.dev/form/use-form/):
 
 :::Note{tone="port" title="Effect UI"}
 `@mantine/form` is not ported. The form's values and errors are the Model, and the
@@ -198,7 +198,7 @@ When the limit is reached, the remaining checkboxes are disabled and cannot be s
 
 ## Checkbox.Group with @mantine/form
 
-Example of using `CheckboxGroup` with [@mantine/form](/form/use-form):
+Example of using `CheckboxGroup` with [@mantine/form](https://mantine.dev/form/use-form/):
 
 :::Note{tone="port" title="Effect UI"}
 `@mantine/form` is not ported: the Model holds the values and the error, and `update`

@@ -21,7 +21,7 @@ component that allows you to split the card into sections. If you do not need se
 
 ## Polymorphic component
 
-Card is a [polymorphic component](/guides/polymorphic/), you can change its root element:
+Card is a [polymorphic component](https://mantine.dev/guides/polymorphic/), you can change its root element:
 
 ::Demo{id="link"}
 
@@ -74,7 +74,7 @@ through React context; pass the card's options to a section as its `card` option
 
 ## Polymorphic Card.Section
 
-`CardSection` is a [polymorphic component](/guides/polymorphic/), you can change its root element:
+`CardSection` is a [polymorphic component](https://mantine.dev/guides/polymorphic/), you can change its root element:
 
 ::Demo{id="link-section"}
 

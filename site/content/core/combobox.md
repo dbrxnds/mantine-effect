@@ -11,7 +11,7 @@ source: components/Combobox.ts
 ## Examples
 
 This page contains only a small set of examples, as the full code of the demos is long.
-You can find all 50+ examples on a [separate page](/combobox?e=BasicSelect).
+You can find all 50+ examples on a [separate page](https://mantine.dev/combobox/?e=BasicSelect).
 
 :::Note{tone="port" title="Effect UI"}
 The Combobox examples page is not ported yet. The examples below are the ones on this page.

@@ -17,12 +17,12 @@ the scroll position and highlights the current heading in the list.
 ::Demo{id="usage"}
 
 :::Note{tone="port" title="Effect UI"}
-The headings of this page are inside `#docs-content` (mantine.dev's are inside `#mdx`). A control can't call `data.getNode().scrollIntoView()`, as there are no DOM handles: `getControlProps` returns `scrollIntoView: true` (or `scrollIntoView` options), and the control scrolls its heading into view on click.
+As on mantine.dev, the headings of this page are inside `#mdx`. A control can't call `data.getNode().scrollIntoView()`, as there are no DOM handles: `getControlProps` returns `scrollIntoView: true` (or `scrollIntoView` options), and the control scrolls its heading into view on click.
 :::
 
 ## use-scroll-spy options
 
-`TableOfContents` is based on the [use-scroll-spy](/hooks/use-scroll-spy) hook.
+`TableOfContents` is based on the [use-scroll-spy](https://mantine.dev/hooks/use-scroll-spy/) hook.
 You can pass options down to the scroll spy using the `scrollSpyOptions` option.
 
 Example of customizing selector, depth and value retrieval:

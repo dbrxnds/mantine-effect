@@ -230,7 +230,7 @@ You can learn more about Mantine CSS variables in the [CSS variables guide](/sty
 
 ### env
 
-Mantine's `env="test"` disables transitions and portals in [Jest](/guides/jest) or [Vitest](/guides/vitest) tests.
+Mantine's `env="test"` disables transitions and portals in [Jest](https://mantine.dev/guides/jest/) or [Vitest](https://mantine.dev/guides/vitest/) tests.
 
 :::Note{tone="port" title="Effect UI"}
 There is no `env` prop, and the port has no portals. Test with Effect UI's own tools (`Story`, `Scene`,

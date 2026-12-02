@@ -135,7 +135,7 @@ Mantine's examples here are for Next.js, react-router-dom and nuqs. In Effect UI
 
 ## use-pagination hook
 
-If you need more flexibility, the `@mantine/hooks` package exports the [use-pagination](/hooks/use-pagination/) hook.
+If you need more flexibility, the `@mantine/hooks` package exports the [use-pagination](https://mantine.dev/hooks/use-pagination/) hook.
 You can use it to create custom pagination components.
 
 :::Note{tone="port" title="Effect UI"}

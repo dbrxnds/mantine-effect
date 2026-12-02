@@ -1,0 +1,366 @@
+/*
+ * mantine.dev's code blocks: `@mantine/code-highlight`'s `CodeHighlight` and
+ * `CodeHighlightTabs` (CodeHighlight.module.css, 9.8.3), with mantine.dev's
+ * shiki themes (GitHub light, Mantine's dark) mapped onto Prism's tokens.
+ * `@mantine/code-highlight` isn't a dependency of the port, so its rules are
+ * written here against the docs' own class names.
+ */
+
+.docs-ch {
+  --ch-background: var(--mantine-color-gray-0);
+  --ch-fg: #1f2328;
+  --ch-comment: #6e7781;
+  --ch-keyword: #cf222e;
+  --ch-operator: #cf222e;
+  --ch-string: #0a3069;
+  --ch-number: #0550ae;
+  --ch-boolean: #0550ae;
+  --ch-constant: #0550ae;
+  --ch-function: #8250df;
+  --ch-type: #953800;
+  --ch-builtin: #0550ae;
+  --ch-property: #0550ae;
+  --ch-member: #0550ae;
+  --ch-variable: #0550ae;
+  --ch-interpolation: #cf222e;
+  --ch-tag: #116329;
+  --ch-attr-name: #0550ae;
+  --ch-attr-value: #0a3069;
+  --ch-selector: #0550ae;
+  --ch-css-property: #0550ae;
+  --ch-css-value: #0550ae;
+  --ch-css-unit: #cf222e;
+  --ch-css-color: #0550ae;
+
+  position: relative;
+  border-radius: var(--ch-radius, 0px);
+  overflow: hidden;
+}
+
+:root[data-mantine-color-scheme="dark"] .docs-ch {
+  --ch-background: var(--mantine-color-dark-8);
+  --ch-fg: #c5c8c6;
+  --ch-comment: #9a9b99;
+  --ch-keyword: #9872a2;
+  --ch-operator: #676867;
+  --ch-string: #9aa83a;
+  --ch-number: #6089b4;
+  --ch-boolean: #408080;
+  --ch-constant: #6089b4;
+  --ch-function: #ce6700;
+  --ch-type: #c7444a;
+  --ch-builtin: #c7444a;
+  --ch-property: #d0b344;
+  --ch-member: #9872a2;
+  --ch-variable: #6089b4;
+  --ch-interpolation: #d08442;
+  --ch-tag: #6089b4;
+  --ch-attr-name: #d0b344;
+  --ch-attr-value: #9aa83a;
+  --ch-selector: #d0b344;
+  --ch-css-property: #676867;
+  --ch-css-value: #c7444a;
+  --ch-css-unit: #676867;
+  --ch-css-color: #8080ff;
+}
+
+/* mantine.dev's MdxPre: a code block in the page's prose. */
+.docs-ch[data-mdx] {
+  --ch-radius: var(--mantine-radius-md);
+  margin-top: var(--mantine-spacing-md);
+  margin-bottom: var(--mantine-spacing-md);
+}
+
+.docs-ch-pre {
+  --code-line-height: 1.7;
+
+  display: block;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.docs-ch-code {
+  display: block;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  background-color: var(--ch-background);
+  color: var(--ch-fg);
+  font-size: 13px;
+  line-height: var(--code-line-height, var(--mantine-line-height));
+  font-family: var(--mantine-font-family-monospace);
+  width: fit-content;
+  min-width: 100%;
+  white-space: pre;
+}
+
+.docs-ch-pre[data-with-offset] .docs-ch-code {
+  padding-top: 50px;
+}
+
+.docs-ch-controls {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: flex;
+  background-color: var(--ch-background);
+  border-bottom-left-radius: var(--mantine-radius-md);
+}
+
+.docs-ch-controls[data-with-offset] {
+  top: 12px;
+}
+
+.docs-ch-control {
+  color: var(--mantine-color-text);
+  opacity: 0.5;
+}
+
+@media (hover: hover) {
+  .docs-ch-control:hover {
+    color: var(--mantine-color-bright);
+    opacity: 1;
+  }
+}
+
+@media (hover: none) {
+  .docs-ch-control:active {
+    color: var(--mantine-color-bright);
+    opacity: 1;
+  }
+}
+
+.docs-ch-control :where(svg) {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.docs-ch-code-wrapper {
+  --code-line-height: 1.7;
+
+  display: flex;
+  flex-direction: row;
+}
+
+.docs-ch-scrollarea[data-collapsed] {
+  max-height: var(--ch-max-height, 180px);
+  overflow: hidden;
+  position: relative;
+}
+
+.docs-ch-scrollarea[data-collapsed]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 80px;
+  pointer-events: none;
+  background: linear-gradient(0deg, var(--ch-background) 0%, var(--ch-background) 25%, transparent 100%);
+  z-index: 1;
+}
+
+.docs-ch-show-code {
+  position: absolute;
+  z-index: 2;
+  bottom: 0;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-anchor);
+  width: 100%;
+  text-align: center;
+  padding-top: var(--mantine-spacing-xs);
+  padding-bottom: var(--mantine-spacing-xs);
+  white-space: nowrap;
+}
+
+.docs-ch-show-code[data-hidden] {
+  display: none;
+}
+
+/* CodeHighlightTabs */
+
+.docs-ch-tabs {
+  position: relative;
+}
+
+.docs-ch-files-scrollarea {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  right: 70px;
+}
+
+.docs-ch-files {
+  display: flex;
+  padding: 12px 10px;
+  padding-bottom: 0;
+  gap: var(--mantine-spacing-xs);
+}
+
+.docs-ch-file {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--mantine-font-size-xs);
+  gap: 7px;
+  padding: 5px 9px;
+  font-family: var(--mantine-font-family-monospace);
+  font-weight: var(--mantine-font-weight-bold, 700);
+  line-height: 1;
+  user-select: none;
+  cursor: pointer;
+  opacity: 0.8;
+  border: 1px solid var(--mantine-color-gray-3);
+  color: var(--mantine-color-gray-8);
+  white-space: nowrap;
+  margin: 0;
+  border-radius: var(--mantine-radius-default);
+}
+
+.docs-ch-file[data-active] {
+  opacity: 1;
+  background-color: var(--mantine-color-white);
+  color: var(--mantine-color-black);
+}
+
+:root[data-mantine-color-scheme="dark"] .docs-ch-file {
+  border-color: var(--mantine-color-dark-4);
+  color: var(--mantine-color-dark-0);
+}
+
+:root[data-mantine-color-scheme="dark"] .docs-ch-file[data-active] {
+  background-color: var(--mantine-color-dark-5);
+  color: var(--mantine-color-white);
+}
+
+@media (hover: hover) {
+  .docs-ch-file:hover {
+    opacity: 1;
+  }
+}
+
+.docs-ch-file:only-child {
+  cursor: default;
+}
+
+.docs-ch-file-icon svg {
+  display: block;
+}
+
+/* Tokens */
+
+.docs-ch .token.comment,
+.docs-ch .token.prolog,
+.docs-ch .token.doctype,
+.docs-ch .token.cdata {
+  color: var(--ch-comment);
+  font-style: normal;
+}
+
+.docs-ch .token.keyword,
+.docs-ch .token.important,
+.docs-ch .token.atrule {
+  color: var(--ch-keyword);
+}
+
+.docs-ch .token.operator {
+  color: var(--ch-operator);
+}
+
+.docs-ch .token.punctuation {
+  color: var(--ch-fg);
+}
+
+.docs-ch .token.string,
+.docs-ch .token.char,
+.docs-ch .token.regex,
+.docs-ch .token.template-punctuation {
+  color: var(--ch-string);
+}
+
+.docs-ch .token.interpolation-punctuation {
+  color: var(--ch-interpolation);
+}
+
+.docs-ch .token.number {
+  color: var(--ch-number);
+}
+
+.docs-ch .token.boolean,
+.docs-ch .token.nil {
+  color: var(--ch-boolean);
+}
+
+.docs-ch .token.constant,
+.docs-ch .token.symbol {
+  color: var(--ch-constant);
+}
+
+.docs-ch .token.function {
+  color: var(--ch-function);
+}
+
+.docs-ch .token.class-name {
+  color: var(--ch-type);
+}
+
+.docs-ch .token.builtin {
+  color: var(--ch-builtin);
+}
+
+.docs-ch .token.literal-property,
+.docs-ch .token.property-key {
+  color: var(--ch-property);
+}
+
+.docs-ch .token.member {
+  color: var(--ch-member);
+}
+
+.docs-ch .token.variable {
+  color: var(--ch-variable);
+}
+
+.docs-ch .token.tag {
+  color: var(--ch-tag);
+}
+
+.docs-ch .token.tag .token.punctuation {
+  color: var(--ch-fg);
+}
+
+.docs-ch .token.attr-name {
+  color: var(--ch-attr-name);
+}
+
+.docs-ch .token.attr-value {
+  color: var(--ch-attr-value);
+}
+
+.docs-ch .token.selector {
+  color: var(--ch-selector);
+}
+
+.docs-ch .token.property {
+  color: var(--ch-css-property);
+}
+
+.docs-ch .token.css-value {
+  color: var(--ch-css-value);
+}
+
+.docs-ch .token.css-unit {
+  color: var(--ch-css-unit);
+}
+
+.docs-ch .token.css-number {
+  color: var(--ch-number);
+}
+
+.docs-ch .token.hexcode {
+  color: var(--ch-css-color);
+}

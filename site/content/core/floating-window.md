@@ -105,7 +105,7 @@ Use the `axis` option to restrict movement to the specified axis:
 
 ## use-floating-window hook
 
-If you prefer the hook API, you can use the [useFloatingWindow](/hooks/use-floating-window) hook.
+If you prefer the hook API, you can use the [useFloatingWindow](https://mantine.dev/hooks/use-floating-window/) hook.
 It supports most of the `FloatingWindow` features.
 
 :::Note{tone="port" title="Effect UI"}

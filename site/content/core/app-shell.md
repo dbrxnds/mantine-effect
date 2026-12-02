@@ -466,7 +466,7 @@ The `header` option includes an `offset` property that allows you to control
 whether the `AppShellMain` component is offset by the header's height.
 This is particularly useful when you want to collapse the `AppShellHeader`
 based on scroll position. For example, you can hide the header when the user scrolls down and show it
-when they scroll up, as Mantine's [use-headroom](/hooks/use-headroom)
+when they scroll up, as Mantine's [use-headroom](https://mantine.dev/hooks/use-headroom/)
 hook does ([example](https://mantine.dev/app-shell?e=Headroom)).
 
 ```ts

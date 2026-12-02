@@ -8,6 +8,8 @@ export const stylesApi: StylesApiDemo = {
     TagsInput(h, {
       ...props,
       dropdownOpened: true,
+      // Always open: drawn in place, so it doesn't hide the docs page from screen readers.
+      comboboxProps: { withinPortal: false },
       leftSection: AtIcon(h, { size: 18 }),
       withAsterisk: true,
       label: "TagsInput",

@@ -125,7 +125,7 @@ branching on `computedColorScheme` in a view: with `auto`, the server renders `l
 browser knows the system scheme.
 :::
 
-Mantine's `dark` and `light` mixins from [postcss-preset-mantine](/styles/postcss-preset) are selectors on
+Mantine's `dark` and `light` mixins from [postcss-preset-mantine](https://mantine.dev/styles/postcss-preset/) are selectors on
 that attribute. Without PostCSS, write the selectors out:
 
 ::Demo{id="color-scheme-control"}

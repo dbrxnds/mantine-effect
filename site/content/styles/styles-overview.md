@@ -101,7 +101,7 @@ better to create a separate file with styles: it is easier to maintain.
 
 ## CSS files
 
-In Mantine, [CSS modules](/styles/css-modules) are the recommended way of applying most of the styles to components.
+In Mantine, [CSS modules](https://mantine.dev/styles/css-modules/) are the recommended way of applying most of the styles to components.
 
 :::Note{tone="port" title="Effect UI"}
 The port needs no CSS modules or PostCSS: write plain CSS files (CSS modules work too, if your bundler

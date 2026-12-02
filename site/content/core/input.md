@@ -46,7 +46,7 @@ You can change the position with the `loadingPosition` option to `'left'` or `'r
 
 ## Change input element
 
-Input is a [polymorphic component](/guides/polymorphic), the default root element is `input`,
+Input is a [polymorphic component](https://mantine.dev/guides/polymorphic/), the default root element is `input`,
 but it can be changed to any other element or component.
 
 Example of using `Input` as `button` and `select`:
@@ -172,7 +172,7 @@ that use `Input` and `InputWrapper` under the hood ([TextInput](/core/text-input
 
 Default options on `Input` and `InputWrapper` cascade to every component that is built on top of
 them ([TextInput](/core/text-input/), [Textarea](/core/textarea/), [NumberInput](/core/number-input/),
-[Select](/core/select/), [DateInput](/dates/date-input/), and others). This is the easiest way to apply
+[Select](/core/select/), [DateInput](https://mantine.dev/dates/date-input/), and others). This is the easiest way to apply
 the same `size`, `radius`, `variant`, `withAsterisk` or any other shared option to all inputs at once.
 Per-component default options always win over the shared ones, so you can still override individual
 components when needed:

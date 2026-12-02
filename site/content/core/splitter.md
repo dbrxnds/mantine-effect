@@ -11,7 +11,7 @@ source: components/Splitter.ts
 ## Usage
 
 `Splitter` component provides resizable split pane layout. It is built on top of the
-[use-splitter](/hooks/use-splitter/) hook.
+[use-splitter](https://mantine.dev/hooks/use-splitter/) hook.
 
 ::Demo{id="usage"}
 
@@ -140,7 +140,7 @@ Splitter(h, {
 
 ## use-splitter hook
 
-`Splitter` component is built on top of the [use-splitter](/hooks/use-splitter/) hook.
+`Splitter` component is built on top of the [use-splitter](https://mantine.dev/hooks/use-splitter/) hook.
 If you need more control over the layout and styling, you can use the hook directly.
 
 :::Note{tone="port" title="Effect UI"}
