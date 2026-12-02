@@ -378,7 +378,8 @@ const Context = Html.component({
       opened: model.opened,
       onChange: (opened) => opened ? ContextMessage.RequestedOpenContext() : ContextMessage.RequestedCloseContext(),
       children: (popover) => [
-        PopoverContextMenu(popover, h.div.attr("data-testid", "area").children("Right click here")),
+        // The target keeps its own style (a Paper's padding…), with the touch styles after it.
+        PopoverContextMenu(popover, h.div.attr("data-testid", "area").style({ padding: "32px" }).children("Right click here")),
         PopoverDropdown(popover).children("Actions")
       ]
     })
@@ -389,7 +390,7 @@ describe("PopoverContextMenu", () => {
     it.effect("a right click opens the dropdown at the pointer; a long press too", () =>
       Effect.gen(function*() {
         const play = yield* HtmlPlay.make(Context, {})
-        yield* play.expect(Locator.testId("area")).toHaveAttributes({ style: /user-select:none/ })
+        yield* play.expect(Locator.testId("area")).toHaveAttributes({ style: /^padding:32px;.*user-select:none/ })
         yield* play.fire(Locator.testId("area"), "contextmenu", { x: 40, y: 50, button: 2 } as any)
         yield* play.expect(Locator.testId("area")).toHaveAttributes({ "data-expanded": "true" })
         yield* play.expect(Locator.className("mantine-Popover-dropdown")).toExist()

@@ -384,6 +384,8 @@ describe("NumberInput in the browser host", () => {
       assert.strictEqual(document.activeElement, input)
       yield* wait(80)
       up.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }))
+      // A step already in flight when the pointer lifts can still land; after it, nothing does.
+      yield* wait(5)
       const held = out()
       assert.isAbove(held, 3)
       yield* wait(40)

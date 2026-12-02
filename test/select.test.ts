@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { Select as MSelect } from "@mantine/core"
 import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { BrowserHost, Html } from "@effect/ui/html"
 import { HtmlPlay, HtmlScene } from "@effect/ui/html/testing"
 import { Locator, TestHost } from "@effect/ui/testing"
-import { describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import { ComboboxStore, ComboboxStoreEvents } from "../src/components/Combobox.ts"
 import { Select } from "../src/components/Select.ts"
@@ -219,4 +219,48 @@ describe("Select behaviour", () => {
         yield* play.expect(Locator.text("cleared: 1")).toExist()
       }))
   })
+})
+
+// In the top layer an open dropdown hides the rest of the page from screen
+// readers, as the kit's comboboxes do. `withinPortal: false` draws it in place,
+// as Mantine's does without a portal, and hides nothing: the docs' always-open
+// demos rely on it.
+const AlwaysOpen = Html.component({
+  name: "AlwaysOpen",
+  props: Schema.Struct({ withinPortal: Schema.Boolean }),
+  model: Schema.Struct({}),
+  message: Schema.Never
+}).make({
+  init: () => ({}),
+  update: ($) => $.model,
+  view: (h) =>
+    h.div(
+      h.p.attr("id", "outside").children("Outside"),
+      Select(h, {
+        label: "Framework",
+        data,
+        value: null,
+        dropdownOpened: true,
+        comboboxProps: { withinPortal: h.props.withinPortal }
+      })
+    )
+})
+
+const wait = (ms = 20) => Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+const hidden = (element: Element | null): boolean =>
+  element !== null && element !== document.body &&
+  (element.getAttribute("aria-hidden") === "true" || element.hasAttribute("inert") || hidden(element.parentElement))
+
+describe("Select dropdown and the page", () => {
+  for (const withinPortal of [true, false]) {
+    it.live(`withinPortal: ${withinPortal}`, () =>
+      Effect.gen(function*() {
+        document.body.innerHTML = `<main id="app"></main><aside id="sibling">Sibling</aside>`
+        yield* BrowserHost.mountEffect(AlwaysOpen, { withinPortal }, document.getElementById("app")!)
+        yield* wait()
+        assert.isNotNull(document.querySelector("[role=listbox]"))
+        assert.strictEqual(hidden(document.getElementById("sibling")), withinPortal)
+        assert.isFalse(hidden(document.querySelector("[role=listbox]")))
+      }).pipe(Effect.scoped))
+  }
 })

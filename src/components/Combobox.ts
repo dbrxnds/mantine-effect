@@ -455,7 +455,11 @@ export interface ComboboxDropdownProps<Msg = never> {
   readonly onExitTransitionEnd?: NoInfer<Msg> | undefined
   /** Mantine's inline `z-index` of the dropdown, `getDefaultZIndex("popover")` by default. */
   readonly zIndex?: number | string | undefined
-  /** Accepted for API parity: the top layer needs no portal. */
+  /**
+   * `true` by default: the dropdown opens in the browser's top layer, which needs no portal.
+   * `false` draws it in place, as Mantine's does without a portal. In the top layer an open
+   * dropdown hides the rest of the page from screen readers; drawn in place it doesn't.
+   */
   readonly withinPortal?: boolean | undefined
 }
 
@@ -791,6 +795,7 @@ export const Combobox = <Msg>(h: Html.H<Msg>, options: ComboboxOptions<Msg>) => 
           align,
           ...toPositioning({ offset: props.offset ?? 8, withArrow: props.withArrow, arrowSize, middlewares: props.middlewares, shiftPadding: 5 }),
           positionMethod: props.floatingStrategy === "fixed" ? "fixed" : "absolute",
+          ...(props.withinPortal === false ? { topLayer: false } : {}),
           closeOnOptionSubmit: props.closeOnOptionSubmit === true,
           syncSearch: props.syncSearch === true,
           autoSelectOnBlur: props.autoSelectOnBlur === true

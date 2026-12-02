@@ -8,10 +8,12 @@ import { comboboxParityOptions, type ProjectOptions } from "./overlayParity.ts"
 
 export const comboboxParity: ProjectOptions = {
   ...comboboxParityOptions,
-  // Port: the `display: contents` wrappers and the kit's positioner.
+  // Port: the `display: contents` wrappers and the kit's positioner, in the top
+  // layer (`popover`) or drawn in place with `withinPortal: false`.
   unwrap: (node: NormalNode) =>
     node.tag === "div" && node.attrs.class === undefined &&
-    (node.attrs.popover !== undefined || (node.attrs.style as any)?.display === "contents"),
+    (node.attrs.popover !== undefined || node.attrs["data-combobox-positioner"] !== undefined ||
+      (node.attrs.style as any)?.display === "contents"),
   unwrapMantine: () => false,
   drop: () => false,
   // Mantine 9 writes `role="combobox"` on the target too.

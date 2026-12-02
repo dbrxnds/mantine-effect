@@ -1065,6 +1065,12 @@ export const popoverVars = (_: MantineTheme, { radius, shadow }: { radius?: Mant
   }
 })
 
+const TOUCH_STYLES = "-webkit-touch-callout:none;-webkit-user-select:none;user-select:none"
+
+/** The context menu target's style: its own, then no callout and no text selection. */
+export const withTouchStyles = (style: string | undefined): string =>
+  style === undefined || style.trim() === "" ? TOUCH_STYLES : `${style.replace(/;\s*$/, "")};${TOUCH_STYLES}`
+
 const ContextMenuMessage = UiSchema.TaggedEnum({
   OpenedContextMenu: { x: Schema.Number, y: Schema.Number },
   StartedLongPress: { x: Schema.Number, y: Schema.Number },
@@ -1115,7 +1121,6 @@ export const ContextPoint = Html.component({
   parts: (p, model) => {
     const trigger = p.part((b: any) =>
       b
-        .attr("style", "-webkit-touch-callout:none;-webkit-user-select:none;user-select:none")
         .on("contextmenu", ({ x, y }: Html.PointerPayload) => ContextMenuMessage.OpenedContextMenu({ x, y }), {
           preventDefault: "always"
         })
@@ -1127,7 +1132,11 @@ export const ContextPoint = Html.component({
     )
     return {
       anchor: model.point === null ? undefined : { x: model.point.x, y: model.point.y, width: 0, height: 0 },
-      trigger: <B>(element: B, disabled: boolean): B => (disabled ? element : (trigger as any)(element) as B)
+      // The touch styles go after the element's own, as Mantine spreads `childProps.style` first.
+      trigger: <B>(element: B, disabled: boolean): B =>
+        disabled
+          ? element
+          : (trigger as any)((element as any).attr("style", withTouchStyles((element as any).elementAttrs?.style))) as B
     }
   }
 })

@@ -100,6 +100,7 @@ import {
   toPositioning,
   type TransitionOverride,
   type TransitionState,
+  withTouchStyles,
   withTransition
 } from "./Popover.ts"
 import { RadioIcon } from "./Radio.ts"
@@ -459,7 +460,8 @@ export const MenuContextMenu = <Msg, B extends View.PartTarget<"div">>(
     : menu.kit.contextTrigger(
       (element as any)
         .attr("data-expanded", menu.opened ? "true" : undefined)
-        .style({ WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" })
+        // After the element's own style, as Mantine spreads `childProps.style` first.
+        .attr("style", withTouchStyles((element as any).elementAttrs?.style))
     )
 
 const dropdownMarkup = <Msg>(menu: MenuContext<Msg>, options: DropdownOptions, extra: Readonly<Record<string, string | undefined>>) => {

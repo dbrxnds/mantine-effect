@@ -453,7 +453,8 @@ const Context = Html.component({
       onChange: (opened) => opened ? ContextMessage.RequestedOpenContext() : ContextMessage.RequestedCloseContext(),
       items: [{ value: "copy", label: "Copy" }],
       children: (menu) => [
-        MenuContextMenu(menu, h.div.attr("data-testid", "area").children("Right click")),
+        // The target keeps its own style (a Paper's padding…), with the touch styles after it.
+        MenuContextMenu(menu, h.div.attr("data-testid", "area").style({ padding: "32px" }).children("Right click")),
         MenuDropdown(menu).children(MenuItem(menu, { value: "copy" }).children("Copy"))
       ]
     })
@@ -464,7 +465,7 @@ describe("MenuContextMenu", () => {
     it.effect("a right click opens the menu", () =>
       Effect.gen(function*() {
         const play = yield* HtmlPlay.make(Context, {})
-        yield* play.expect(Locator.testId("area")).toHaveAttributes({ style: /user-select:none/ })
+        yield* play.expect(Locator.testId("area")).toHaveAttributes({ style: /^padding:32px;.*user-select:none/ })
         yield* play.fire(Locator.testId("area"), "contextmenu", { x: 10, y: 10, button: 2, pointerType: "mouse" })
         yield* play.expect(Locator.testId("area")).toHaveAttributes({ "data-expanded": "true" })
         assert.isTrue(true)
